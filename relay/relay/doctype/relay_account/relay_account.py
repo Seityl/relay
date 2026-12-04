@@ -38,3 +38,29 @@ def get_default_account(direction: str = "outgoing") -> str | None:
 		{field: 1, "status": "Active"},
 		"name",
 	)
+
+
+def get_account_for_provider(provider: str, direction: str = "outgoing") -> str | None:
+	"""Name of the Active account on a channel of this provider.
+
+	The global default account is one account for the whole site, which on a site
+	that also runs WhatsApp is a WhatsApp account. Callers that need a specific
+	channel (email, SMS) ask for it by provider. The account flagged default for
+	the direction wins; otherwise the oldest Active one.
+	"""
+	from frappe.query_builder import Order
+
+	flag = "is_default_incoming" if direction == "incoming" else "is_default_outgoing"
+	account, channel = frappe.qb.DocType("Relay Account"), frappe.qb.DocType("Relay Channel")
+	rows = (
+		frappe.qb.from_(account)
+		.join(channel)
+		.on(channel.name == account.channel)
+		.select(account.name)
+		.where((channel.provider == provider) & (account.status == "Active"))
+		.orderby(account[flag], order=Order.desc)
+		.orderby(account.creation)
+		.limit(1)
+		.run()
+	)
+	return rows[0][0] if rows else None

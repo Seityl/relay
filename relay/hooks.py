@@ -145,6 +145,9 @@ after_install = "relay.install.install.after_install"
 # Hook on document methods and events
 
 doc_events = {
+	"Communication": {
+		"after_insert": "relay.integrations.email_inbound.handle_inbound_email",
+	},
 	"*": {
 		"after_insert": "relay.scheduler.notification_engine.run_doc_event_notification",
 		"on_update": "relay.scheduler.notification_engine.run_doc_event_notification",
@@ -160,6 +163,8 @@ doc_events = {
 scheduler_events = {
 	"all": [
 		"relay.queue.outbound_queue.process_queue",
+		# Frappe's Email Queue changes status without a document event, so ask it.
+		"relay.integrations.email_status.reconcile_email_statuses",
 	],
 	"hourly": [
 		"relay.scheduler.notification_engine.hourly",
