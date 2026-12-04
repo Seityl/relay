@@ -94,6 +94,14 @@ class TemplateStatusEvent:
 
 
 @dataclass
+class HealthResult:
+	"""Outcome of asking a channel account whether it can reach its provider."""
+
+	status: str = "Unknown"  # "OK" | "Failed" | "Unknown" (the channel cannot say)
+	message: str = ""
+
+
+@dataclass
 class InboundPayload:
 	"""Normalized result of parsing a provider webhook payload."""
 
@@ -177,6 +185,15 @@ class BaseChannelAdapter(ABC):
 		Relay cannot store it -- the parser then skips the event and names
 		it (#13). Passing an unmapped value through raised ValidationError
 		at the Select and 500'd the webhook."""
+
+	def check_health(self) -> HealthResult:
+		"""Ask the provider whether this account is reachable and authorised.
+
+		Adapters override it. The default is honest about not knowing, so a
+		channel without a probe is reported Unknown rather than healthy.
+		Implementations return a result; they never raise.
+		"""
+		return HealthResult("Unknown", "This channel does not support health checks")
 
 	def supports(self, feature: str) -> bool:
 		"""Return whether this adapter supports a capability.

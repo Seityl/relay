@@ -16,6 +16,7 @@ from werkzeug.wrappers import Response
 from relay.integrations.base_adapter import (
 	Attachment,
 	BaseChannelAdapter,
+	HealthResult,
 	InboundMessage,
 	InboundPayload,
 	NormalizedRecipient,
@@ -216,7 +217,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 		response = requests.post(url, headers=self._headers(), json=payload, timeout=60)
 		try:
 			response.raise_for_status()
-		except requests.HTTPError as e:
+		except requests.HTTPError:
 			frappe.log_error(title="Relay Meta API Error", message=response.text)
 			# #7: classification is scoped to SENDS. `mark_read` shares this
 			# method and passes no codes, so a failed read-receipt is never
@@ -232,6 +233,18 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 					)
 			frappe.throw(_("Failed to send message: {0}").format(response.text))
 		return response.json()
+
+	def check_health(self) -> HealthResult:
+		"""GET the account's phone-number node with its token."""
+		if not self.token or not self.phone_id:
+			return HealthResult("Failed", "Phone number ID or access token is not configured")
+		try:
+			response = requests.get(self._url(str(self.phone_id)), headers=self._headers(), timeout=10)
+		except requests.RequestException as e:
+			return HealthResult("Failed", f"Could not reach the provider: {e}")
+		if response.status_code == 200:
+			return HealthResult("OK", "Provider reachable")
+		return HealthResult("Failed", f"Provider answered HTTP {response.status_code}")
 
 	def mark_read(self, message_id: str):
 		"""Mark a delivered message as read on the provider side."""

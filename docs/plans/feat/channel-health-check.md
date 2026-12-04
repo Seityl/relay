@@ -74,3 +74,9 @@
 - [ ] Tests passing
 - [ ] Self-review complete
 - [ ] MR opened
+
+## Summary (filled in)
+- Adds HealthResult + BaseChannelAdapter.check_health (default Unknown), MetaCloudAPIAdapter.check_health,
+  relay.integrations.health.check_account_health (never raises), relay.api.health.check_account (read-permission gated).
+- No change to send/receive. Twilio/Email report Unknown until they implement a probe (follow-up).
+- Proof: 6+ new tests; meta/base/registry suites green; real run on rxflow-dev reached Meta (401/400 for test creds), Unknown for Twilio/Email.
