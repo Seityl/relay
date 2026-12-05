@@ -8,8 +8,11 @@ import frappe
 
 
 def email_channel() -> str:
+	"""The site's Email channel, enabled for the test (rolled back): accounts on a
+	disabled channel are not offered (#38), whatever state the site left it in."""
 	name = frappe.db.get_value("Relay Channel", {"provider": "Email"}, "name")
 	if name:
+		frappe.db.set_value("Relay Channel", name, "enabled", 1)
 		return name
 	return frappe.get_doc(
 		{"doctype": "Relay Channel", "channel_name": "Email Fixture Channel", "provider": "Email", "enabled": 1}

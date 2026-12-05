@@ -13,6 +13,7 @@ from relay.compliance.session_window import check_session_window
 from relay.hooks_registry import run_hooks
 from relay.integrations.base_adapter import PermanentRejection
 from relay.integrations.registry import get_adapter
+from relay.queue.linked_message import linked_message
 
 MAX_RETRIES = 5
 RETRY_DELAYS = [60, 300, 900, 3600, 10800]  # seconds
@@ -24,6 +25,7 @@ def queue_outgoing_message(message_doc) -> str:
 		{
 			"doctype": "Relay Outbound Queue",
 			"status": "Queued",
+			"relay_message": message_doc.name,
 			"account": message_doc.account,
 			"contact": message_doc.contact,
 			"thread": message_doc.thread,
@@ -109,20 +111,11 @@ def _process_single(queue_name: str) -> str:
 		queue_doc.error_log = ""
 		queue_doc.save(ignore_permissions=True)
 
-		# Update linked message status
-		linked = frappe.get_all(
-			"Relay Message",
-			filters={
-				"thread": queue_doc.thread,
-				"direction": "Outgoing",
-				"status": "Pending",
-			},
-			fields=["name"],
-			order_by="creation desc",
-			limit=1,
-		)
-		if linked:
-			message_doc = frappe.get_doc("Relay Message", linked[0].name)
+		# The row's own message (#38), and only while it is still Pending: a
+		# message settled by something else meanwhile never regresses.
+		linked = linked_message(queue_doc)
+		if linked and frappe.db.get_value("Relay Message", linked, "status") == "Pending":
+			message_doc = frappe.get_doc("Relay Message", linked)
 			message_doc.message_id = message_id
 			message_doc.status = "Accepted"
 			message_doc.sent_at = frappe.utils.now()
@@ -131,7 +124,7 @@ def _process_single(queue_name: str) -> str:
 		frappe.db.commit()
 
 		try:
-			linked_doc = frappe.get_doc("Relay Message", linked[0].name) if linked else None
+			linked_doc = frappe.get_doc("Relay Message", linked) if linked else None
 			run_hooks("outbound_sent", linked_doc, queue_doc)
 		except Exception:
 			frappe.log_error(title="Relay Outbound Sent Hook Failed")
@@ -179,21 +172,11 @@ def _mark_refused(queue_doc, reason: str) -> str:
 
 
 def _mark_linked_message_failed(queue_doc):
-	"""Move the linked Pending outgoing message to Failed: a message that
-	can never be sent must not keep reading Pending."""
-	linked = frappe.get_all(
-		"Relay Message",
-		filters={
-			"thread": queue_doc.thread,
-			"direction": "Outgoing",
-			"status": "Pending",
-		},
-		fields=["name"],
-		order_by="creation desc",
-		limit=1,
-	)
-	if linked:
-		frappe.db.set_value("Relay Message", linked[0].name, "status", "Failed")
+	"""Move the row's own message (#38) to Failed if it is still Pending: a
+	message that can never be sent must not keep reading Pending."""
+	linked = linked_message(queue_doc)
+	if linked and frappe.db.get_value("Relay Message", linked, "status") == "Pending":
+		frappe.db.set_value("Relay Message", linked, "status", "Failed")
 
 
 def _dispatch(queue_doc) -> str:

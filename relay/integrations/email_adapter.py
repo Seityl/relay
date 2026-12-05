@@ -13,6 +13,7 @@ from relay.integrations.base_adapter import (
 	NormalizedRecipient,
 )
 from relay.integrations.registry import register
+from relay.queue.linked_message import linked_message
 
 
 class EmailAdapter(BaseChannelAdapter):
@@ -31,6 +32,10 @@ class EmailAdapter(BaseChannelAdapter):
 		email_message_id = self._generate_message_id(queue_doc)
 		in_reply_to = self._get_in_reply_to(queue_doc.thread)
 
+		# Frappe wraps the id it is given in angle brackets to build the header
+		# (EMail.set_message_id) and stores it in Email Queue as given. Given the
+		# bare id, the header is '<relay-X@site>', not '<<relay-X@site>>' (#38).
+
 		frappe.sendmail(
 			recipients=recipients,
 			subject=subject,
@@ -46,9 +51,15 @@ class EmailAdapter(BaseChannelAdapter):
 		return email_message_id
 
 	def _generate_message_id(self, queue_doc) -> str:
-		"""Generate a stable RFC-2822 style Message-ID for this queue entry."""
+		"""The Message-ID for this queue entry, bare: 'relay-<queue row>@<site>'.
+
+		Bare on purpose (#38). Frappe adds the header's angle brackets itself, and a
+		bracketed value in a Relay Message Data field is stripped to '' by Frappe's
+		HTML sanitiser on the next save of the message -- '<relay-X@site>' reads as
+		a tag -- which lost every email id the queue's success path saved.
+		"""
 		host = frappe.local.site or socket.gethostname()
-		return f"<relay-{queue_doc.name}@{host}>"
+		return f"relay-{queue_doc.name}@{host}"
 
 	def _get_in_reply_to(self, thread: str) -> str:
 		"""Return the Message-ID of the most recent inbound email in the thread."""
@@ -68,22 +79,10 @@ class EmailAdapter(BaseChannelAdapter):
 		return inbound[0].email_message_id if inbound else ""
 
 	def _store_email_message_id(self, queue_doc, email_message_id: str):
-		"""Persist the generated Message-ID on the linked Relay Message."""
-		if not queue_doc.thread or not isinstance(queue_doc.thread, str):
-			return
-		linked = frappe.get_all(
-			"Relay Message",
-			filters={
-				"thread": queue_doc.thread,
-				"direction": "Outgoing",
-				"status": "Pending",
-			},
-			fields=["name"],
-			order_by="creation desc",
-			limit=1,
-		)
+		"""Persist the Message-ID on the queue row's own Relay Message (#38)."""
+		linked = linked_message(queue_doc)
 		if linked:
-			frappe.db.set_value("Relay Message", linked[0].name, "email_message_id", email_message_id)
+			frappe.db.set_value("Relay Message", linked, "email_message_id", email_message_id)
 
 	def _resolve_recipients(self, queue_doc) -> list[str]:
 		"""Resolve email recipients from queue_doc data."""

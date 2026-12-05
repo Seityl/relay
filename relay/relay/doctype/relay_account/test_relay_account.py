@@ -41,3 +41,19 @@ class TestAccountForProvider(IntegrationTestCase):
 		email_account("Prov Out", default_out=1)
 		incoming = email_account("Prov In", default_in=1)
 		self.assertEqual(get_account_for_provider("Email", "incoming"), incoming)
+
+	def test_an_account_on_a_disabled_channel_is_not_returned(self):
+		"""Seityl/relay#38, finding L7: a disabled channel sends nothing, so its accounts are not offered."""
+		from relay.integrations.tests._email_fixtures import (
+			email_account,
+			email_channel,
+			isolate_email_accounts,
+		)
+		from relay.relay.doctype.relay_account.relay_account import get_account_for_provider
+
+		isolate_email_accounts()
+		flagged = email_account("Prov On Disabled Channel", default_out=1)
+		self.assertEqual(get_account_for_provider("Email", "outgoing"), flagged)
+
+		frappe.db.set_value("Relay Channel", email_channel(), "enabled", 0)
+		self.assertIsNone(get_account_for_provider("Email", "outgoing"))

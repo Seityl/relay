@@ -41,7 +41,7 @@ def get_default_account(direction: str = "outgoing") -> str | None:
 
 
 def get_account_for_provider(provider: str, direction: str = "outgoing") -> str | None:
-	"""Name of the Active account on a channel of this provider.
+	"""Name of the Active account on an enabled channel of this provider.
 
 	The global default account is one account for the whole site, which on a site
 	that also runs WhatsApp is a WhatsApp account. Callers that need a specific
@@ -57,7 +57,7 @@ def get_account_for_provider(provider: str, direction: str = "outgoing") -> str 
 		.join(channel)
 		.on(channel.name == account.channel)
 		.select(account.name)
-		.where((channel.provider == provider) & (account.status == "Active"))
+		.where((channel.provider == provider) & (channel.enabled == 1) & (account.status == "Active"))
 		.orderby(account[flag], order=Order.desc)
 		.orderby(account.creation)
 		.limit(1)
