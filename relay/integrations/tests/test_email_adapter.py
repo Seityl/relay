@@ -71,3 +71,44 @@ class TestEmailAdapter(unittest.TestCase):
 		self.assertEqual(call_kwargs["recipients"], ["a@example.com", "b@example.com", "c@example.com"])
 		self.assertEqual(call_kwargs["subject"], "Test")
 		self.assertEqual(call_kwargs["sender"], "relay@example.com")
+
+
+class TestEmailMessageId(unittest.TestCase):
+	"""The Message-ID is bare everywhere Relay holds it (Seityl/relay#38, finding M4).
+
+	Frappe's EMail.set_message_id wraps whatever it is given in angle brackets,
+	and its Email Queue stores the text between the outermost pair -- exactly
+	what was passed. Passing '<relay-X@site>' put '<<relay-X@site>>' on the wire.
+	A bracketed id is also stripped to '' by Frappe's HTML sanitiser when the
+	Relay Message holding it is saved, so Relay keeps the bare form too.
+	"""
+
+	def setUp(self):
+		self.account = MagicMock()
+		self.account.default_sender_address = "relay@example.com"
+		self.adapter = EmailAdapter(self.account)
+
+	def _queue_doc(self):
+		queue_doc = MagicMock()
+		queue_doc.name = "Q-0001"
+		queue_doc.relay_message = None
+		queue_doc.recipient_data = {"to": "a@example.com"}
+		queue_doc.subject = "s"
+		queue_doc.html_body = ""
+		queue_doc.message_body = "b"
+		queue_doc.reference_doctype = ""
+		queue_doc.reference_name = ""
+		queue_doc.thread = None
+		return queue_doc
+
+	@patch("relay.integrations.email_adapter.frappe.sendmail")
+	def test_frappe_and_relay_both_get_the_bare_id(self, sendmail):
+		import frappe
+
+		with patch.object(frappe.local, "site", "site.test"):
+			returned = self.adapter.send(self._queue_doc())
+
+		passed = sendmail.call_args.kwargs["message_id"]
+		self.assertEqual(passed, "relay-Q-0001@site.test")
+		self.assertEqual("<" + passed + ">", "<relay-Q-0001@site.test>", "the header Frappe builds")
+		self.assertEqual(returned, "relay-Q-0001@site.test")
