@@ -26,6 +26,7 @@ class RelayInbox {
 		this.template_params = {};
 		this.make_layout();
 		this.bind_events();
+		this.load_reference_filters();
 		this.load_threads();
 	}
 
@@ -38,7 +39,6 @@ class RelayInbox {
 						<select class="form-control thread-filter mt-2">
 							<option value="all">${__("All threads")}</option>
 							<option value="unread">${__("Unread")}</option>
-							<option value="prescription">${__("Prescription-related")}</option>
 						</select>
 					</div>
 					<div class="thread-items"></div>
@@ -114,16 +114,53 @@ class RelayInbox {
 		});
 	}
 
+	load_reference_filters() {
+		// One "Linked to" option per DocType a readable thread links to (#52):
+		// the inbox names no DocType of its own.
+		frappe.call({
+			method: "relay.api.messages.get_thread_reference_doctypes",
+			callback: (r) => {
+				const select = this.wrapper.find(".thread-filter");
+				const selected = select.val();
+				select.find("option[data-reference]").remove();
+				(r.message || []).forEach((doctype) => {
+					$("<option>")
+						.attr("value", "ref:" + doctype)
+						.attr("data-reference", 1)
+						.text(__("Linked to: {0}", [__(doctype)]))
+						.appendTo(select);
+				});
+				if (select.find(`option[value="${CSS.escape(selected)}"]`).length) {
+					select.val(selected);
+				} else if (selected && selected.startsWith("ref:")) {
+					select.val("all");
+					this.load_threads();
+				}
+			},
+		});
+	}
+
+	reference_link(doctype, name) {
+		// Any linked record, whatever app owns it (#52), via Desk's own route.
+		if (!doctype || !name) {
+			return "";
+		}
+		return `<a href="${frappe.utils.get_form_link(doctype, name)}" class="badge badge-info">${frappe.escape_html(
+			__(doctype)
+		)} ${frappe.escape_html(name)}</a>`;
+	}
+
 	load_threads() {
 		const search = this.wrapper.find(".thread-search").val() || "";
 		const filter = this.wrapper.find(".thread-filter").val() || "all";
+		const reference_doctype = filter.startsWith("ref:") ? filter.slice(4) : "";
 
 		frappe.call({
 			method: "relay.api.messages.get_threads",
 			args: {
 				search: search,
 				unread_only: filter === "unread" ? 1 : 0,
-				prescription_only: filter === "prescription" ? 1 : 0,
+				reference_doctype: reference_doctype,
 				limit: 50,
 			},
 			callback: (r) => this.render_threads(r.message || []),
@@ -141,8 +178,8 @@ class RelayInbox {
 			const unread_badge = t.unread_count
 				? `<span class="badge badge-primary">${t.unread_count}</span>`
 				: "";
-			const prescription_icon = t.reference_doctype === "RxFlow Prescription"
-				? `<span class="badge badge-info ml-1">RX</span>`
+			const reference_badge = t.reference_doctype
+				? `<span class="badge badge-info ml-1">${frappe.escape_html(__(t.reference_doctype))}</span>`
 				: "";
 			const last_at = t.last_message_at
 				? frappe.datetime.prettyDate(t.last_message_at)
@@ -153,7 +190,7 @@ class RelayInbox {
 				<div class="thread-item p-3" data-name="${t.name}" style="cursor: pointer; border-bottom: 1px solid var(--border-color);">
 					<div class="d-flex justify-content-between">
 						<strong>${frappe.escape_html(t.contact_name || t.contact)}</strong>
-						<div>${unread_badge} ${prescription_icon}</div>
+						<div>${unread_badge} ${reference_badge}</div>
 					</div>
 					<div class="text-muted small">${__(t.status)} · ${t.phone_number || t.email || ""}</div>
 					<div class="text-muted small" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${preview}</div>
@@ -189,12 +226,9 @@ class RelayInbox {
 	load_thread_reference(thread) {
 		this.reference_banner.hide().empty();
 		frappe.db.get_doc("Relay Thread", thread).then((doc) => {
-			if (doc.reference_doctype === "RxFlow Prescription" && doc.reference_name) {
-				this.reference_banner.show().html(`
-					<a href="#Form/RxFlow Prescription/${doc.reference_name}" class="badge badge-info">
-						${__("Prescription")} ${doc.reference_name}
-					</a>
-				`);
+			const link = this.reference_link(doc.reference_doctype, doc.reference_name);
+			if (link) {
+				this.reference_banner.show().html(link);
 			}
 		});
 	}
@@ -222,8 +256,14 @@ class RelayInbox {
 				body += `<div class="mt-1">${m.attachments.map((a) => this.render_attachment(a)).join("")}</div>`;
 			}
 
-			if (m.reference_doctype === "RxFlow Prescription" && m.reference_name) {
-				body += `<div class="mt-1"><a href="#Form/RxFlow Prescription/${m.reference_name}" class="badge badge-info">RX ${m.reference_name}</a></div>`;
+			// An auto-reply references the inbound it answers: relay's own
+			// bookkeeping, not a record for the agent to open.
+			const reference =
+				m.reference_doctype === "Relay Message"
+					? ""
+					: this.reference_link(m.reference_doctype, m.reference_name);
+			if (reference) {
+				body += `<div class="mt-1">${reference}</div>`;
 			}
 
 			const time = m.creation ? frappe.datetime.prettyDate(m.creation) : "";
@@ -387,6 +427,7 @@ class RelayInbox {
 	}
 
 	show() {
+		this.load_reference_filters();
 		this.load_threads();
 	}
 }
