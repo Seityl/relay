@@ -14,6 +14,7 @@ from relay.compliance.capability.vocabulary import (
 	CONSENT,
 	CREDENTIALS,
 	IDENTITY,
+	KIND_INTERACTIVE,
 	KIND_MEDIA,
 	KIND_REPLY,
 	MESSAGING_LIMIT,
@@ -74,6 +75,10 @@ def decide(
 	if contact.blocked:
 		return _refuse(snapshot, CONSENT, REASONS["consent.optout"])
 
+	if base == KIND_INTERACTIVE and not snapshot.whatsapp:
+		# #58: list-picker and quick-reply Content are WhatsApp session messages.
+		return _refuse(snapshot, CHANNEL, REASONS["interactive.unsupported"])
+
 	if not snapshot.whatsapp:
 		return Decision(True)
 
@@ -82,7 +87,19 @@ def decide(
 		if observation and observation.status == BLOCKED:
 			return _refuse(snapshot, dimension, observation.detail, observation.code)
 
-	if base in (KIND_REPLY, KIND_MEDIA):
+	if base == KIND_INTERACTIVE and contact.window_open is not True:
+		# #58: "List-picker templates are only available once the end user is
+		# in a 24 hour session" (twilio.com/docs/content/twiliolist-picker); an
+		# in-session quick-reply is the same. Only a known-open window allows
+		# it -- an unknown one is refused, and no template status is consulted.
+		return _refuse(
+			snapshot,
+			SESSION_WINDOW,
+			REASONS["wa.interactive_outside_24h_window"]
+			+ (f" ({contact.window_detail})" if contact.window_detail else ""),
+		)
+
+	if base in (KIND_REPLY, KIND_MEDIA, KIND_INTERACTIVE):
 		if contact.window_open is False:
 			return _refuse(
 				snapshot,

@@ -33,7 +33,8 @@ def can_send(
 ) -> dict:
 	"""Whether `account` may send `kind` now: {allowed, reason, code, dimension}.
 
-	kind: reply | media | template:UTILITY | template:MARKETING | template:AUTHENTICATION.
+	kind: reply | media | interactive | template:UTILITY | template:MARKETING | template:AUTHENTICATION.
+	`interactive` is an in-session list or quick-reply (#58): inside the 24h window only.
 	The recipient is a Relay Contact name, or an identifier (type + value); a
 	recipient relay has never seen is decided as a first contact. `reason` is
 	user-facing copy, to be shown verbatim.

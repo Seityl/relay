@@ -276,6 +276,8 @@ class TwilioAdapter(BaseChannelAdapter):
 
 		if queue_doc.message_type == "Template":
 			payload.update(self._template_fields(queue_doc))
+		elif queue_doc.message_type == "Interactive":
+			payload.update(self._interactive_fields(queue_doc))
 		else:
 			body = queue_doc.message_body or ""
 			if queue_doc.content_type and queue_doc.content_type != "text":
@@ -332,6 +334,27 @@ class TwilioAdapter(BaseChannelAdapter):
 			fields["ContentVariables"] = json.dumps({str(k): str(v) for k, v in parameters.items()})
 
 		return fields
+
+	def _interactive_fields(self, queue_doc) -> dict:
+		"""An in-session list or quick reply goes by the ContentSid relay created for it (#58).
+
+		relay.integrations.interactive_messages creates (or reuses) the Content
+		resource before the message is queued and records its SID on the
+		row's `interactive_payload`; there are no variables to fill.
+		"""
+		payload = queue_doc.interactive_payload or {}
+		if isinstance(payload, str):
+			try:
+				payload = json.loads(payload or "{}")
+			except ValueError:
+				payload = {}
+		sid = (payload or {}).get("content_sid") or ""
+		if not sid.startswith("HX"):
+			frappe.throw(
+				f"Queue entry {queue_doc.name} is an Interactive message with no Content SID. "
+				"Send it through relay.integrations.interactive_messages.send_interactive."
+			)
+		return {"ContentSid": sid}
 
 	def _callback_url(self) -> str:
 		"""Where Twilio should post delivery receipts: `webhook_url` for this account."""
@@ -503,16 +526,26 @@ class TwilioAdapter(BaseChannelAdapter):
 
 		attachments = self._parse_media(payload)
 		content_type = "text"
+		message_type = "Freeform"
 		if attachments:
 			content_type = attachments[0].relay_kind
+		reply = interactive_reply(payload)
+		if reply:
+			# #58: a tap on a list item or a quick-reply button. Consumers read
+			# the chosen id from the message's interactive_payload.
+			message_type, content_type = "Interactive", "interactive"
 
 		return InboundMessage(
 			provider_message_id=sid,
 			from_identifier=self._sender_identifier(payload),
-			message_type="Freeform",
+			message_type=message_type,
 			content_type=content_type,
-			body=payload.get("Body") or "",
+			# For a tap the body is the human title: Twilio's `Body` carries the
+			# list item's id (live, rxflow-dev 2026-12-07), and the inbox must
+			# not show an id (Name Tag Rule). The id lives in interactive_payload.
+			body=(reply.get("title") if reply else "") or payload.get("Body") or "",
 			attachments=[a.attachment for a in attachments],
+			interactive_payload=reply,
 			raw_payload=dict(payload),
 		)
 
@@ -734,6 +767,53 @@ class TwilioAdapter(BaseChannelAdapter):
 			).decode("utf-8")
 			matched = hmac.compare_digest(expected, signature) or matched
 		return matched
+
+
+def interactive_reply(payload: dict) -> dict:
+	"""The choice in an inbound list or quick-reply tap, or {} for anything else (#58).
+
+	Returns {"type": "list_reply" | "button_reply", "id", "title"}, plus
+	"description" for a list item that has one and "replied_to" (the SID of
+	the message the tap answers) when Twilio sends it. Consumers read `id`,
+	the id they supplied when sending. `title` is the human text; it falls
+	back to `Body` only when Twilio sends no title field.
+
+	Field names:
+	- List reply -- `ListId`, `ListTitle`, `ListDescription` (with
+	  `MessageType=interactive`): CONFIRMED, verified live on rxflow-dev
+	  2026-12-07, relay#58. On that reply `Body` carried the item id, not its
+	  title. No Twilio page names these fields (checked: the list-picker page
+	  https://www.twilio.com/docs/content/twiliolist-picker and
+	  https://www.twilio.com/docs/messaging/guides/webhook-request).
+	- Quick reply -- `ButtonPayload`, `ButtonText`: documented for inbound
+	  rich messages (webhook-request page above); the quick-reply page says
+	  the button's `id` "is returned in the inbound ButtonPayload field" and
+	  its title "in the inbound Body and ButtonText fields"
+	  (https://www.twilio.com/docs/content/twilio-quick-reply).
+	- `OriginalRepliedMessageSid`: documented on the webhook-request page and
+	  present on the live list reply.
+	"""
+	list_id = (payload.get("ListId") or "").strip()
+	if list_id:
+		reply = {
+			"type": "list_reply",
+			"id": list_id,
+			"title": payload.get("ListTitle") or payload.get("Body") or "",
+		}
+		if payload.get("ListDescription"):
+			reply["description"] = payload["ListDescription"]
+	else:
+		button = (payload.get("ButtonPayload") or "").strip()
+		if not button:
+			return {}
+		reply = {
+			"type": "button_reply",
+			"id": button,
+			"title": payload.get("ButtonText") or payload.get("Body") or "",
+		}
+	if payload.get("OriginalRepliedMessageSid"):
+		reply["replied_to"] = payload["OriginalRepliedMessageSid"]
+	return reply
 
 
 def _is_phone_address(value: str) -> bool:

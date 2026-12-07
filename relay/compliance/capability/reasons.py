@@ -32,6 +32,9 @@ REASONS = {
 	"day and the number may be disconnected.",
 	"wa.outside_24h_window": "Patient hasn't messaged in 24 hours: only approved templates (e.g. "
 	"ready-for-pickup) can be sent.",
+	"wa.interactive_outside_24h_window": "This contact hasn't messaged in 24 hours: a list or button "
+	"message can only be sent inside the 24-hour window, and it cannot be sent as an approved template.",
+	"interactive.unsupported": "List and button messages are sent only on WhatsApp.",
 	"wa.limit.reached": "The WhatsApp daily limit of {limit} new patient conversations is used up for the "
 	"last 24 hours. Replies to patients who wrote in the last 24 hours still go.",
 	"consent.optout": "Patient opted out of messages.",
