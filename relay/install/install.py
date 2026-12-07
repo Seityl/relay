@@ -5,7 +5,6 @@
 
 import frappe
 
-
 DEFAULT_AUTO_REPLY_RULES = [
 	{
 		"rule_name": "Stop / Unsubscribe",
@@ -112,7 +111,9 @@ CHANNELS = [
 	{
 		"channel_name": "Meta Cloud API",
 		"provider": "Meta Cloud API",
-		"enabled": 1,
+		# Relay is WhatsApp-through-Twilio only for now (operator ruling
+		# 2026-12-07): disabled, not deleted, so it can be switched back on.
+		"enabled": 0,
 		"adapter_class": "relay.integrations.meta_cloud_api.MetaCloudAPIAdapter",
 		"handler_module": "relay.integrations.meta_cloud_api",
 		"webhook_path": "/api/method/relay.webhooks.handler.receive",
@@ -123,7 +124,8 @@ CHANNELS = [
 	{
 		"channel_name": "Email",
 		"provider": "Email",
-		"enabled": 1,
+		# WhatsApp only for now (operator ruling 2026-12-07); see above.
+		"enabled": 0,
 		"adapter_class": "relay.integrations.email_adapter.EmailAdapter",
 		"handler_module": "relay.integrations.email_adapter",
 		"webhook_path": "/api/method/relay.webhooks.handler.receive",
@@ -154,9 +156,7 @@ def after_install():
 
 	for channel_data in CHANNELS:
 		if not frappe.db.exists("Relay Channel", channel_data["channel_name"]):
-			frappe.get_doc({"doctype": "Relay Channel", **channel_data}).insert(
-				ignore_permissions=True
-			)
+			frappe.get_doc({"doctype": "Relay Channel", **channel_data}).insert(ignore_permissions=True)
 
 	seed_default_auto_reply_rules()
 	frappe.db.commit()
@@ -175,7 +175,5 @@ def seed_default_auto_reply_rules():
 	"""Create default auto-reply rules when none exist."""
 	for rule_data in DEFAULT_AUTO_REPLY_RULES:
 		if not frappe.db.exists("Relay Auto Reply Rule", rule_data["rule_name"]):
-			frappe.get_doc({"doctype": "Relay Auto Reply Rule", **rule_data}).insert(
-				ignore_permissions=True
-			)
+			frappe.get_doc({"doctype": "Relay Auto Reply Rule", **rule_data}).insert(ignore_permissions=True)
 	frappe.db.commit()

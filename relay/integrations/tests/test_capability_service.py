@@ -234,7 +234,7 @@ class TestRefresh(CapabilityTestCase):
 	def test_refresh_records_the_live_facts_the_operator_needs(self):
 		fake = self.refresh()
 		identity = self.row(c.IDENTITY)
-		self.assertEqual((identity.status, identity.profile_type), (c.WARNING, "individual"))
+		self.assertEqual((identity.status, identity.profile_type), (c.OK, "individual"))
 		self.assertEqual(identity.detail, c.REASONS["profile.approved.individual"])
 		facts = json.loads(identity.facts)
 		self.assertEqual(facts["policy_sid"], INDIVIDUAL_POLICY)
@@ -271,9 +271,7 @@ class TestRefresh(CapabilityTestCase):
 		converted = TwilioFake(profiles=[_profile("BU2", "twilio-approved", BUSINESS_POLICY)])
 		self.refresh(converted)
 		identity = self.row(c.IDENTITY)
-		self.assertEqual(
-			(identity.status, identity.profile_type, identity.converting), (c.OK, "business_direct", 0)
-		)
+		self.assertEqual((identity.status, identity.profile_type, identity.converting), (c.OK, "business", 0))
 
 	def test_a_profile_in_review_refuses_every_send_before_it_is_queued(self):
 		self.refresh(TwilioFake(profiles=[_profile("BU1", "in-review", INDIVIDUAL_POLICY)]))
@@ -340,15 +338,10 @@ class TestRefusals(CapabilityTestCase):
 		)
 		self.assertEqual((decision.allowed, decision.code), (False, "132015"))
 
-	def test_sms_codes_record_their_dimension(self):
-		for code, dimension in (
-			(30034, c.SMS_REGISTRATION),
-			(21408, c.DESTINATION),
-			(30941, c.CONTENT_POLICY),
-		):
-			self.assertTrue(service.record_provider_error(self.account.name, code))
-			self.assertEqual(self.row(dimension).code, str(code))
-		self.assertFalse(service.record_provider_error(self.account.name, 99999))
+	def test_sms_and_unknown_codes_record_nothing(self):
+		# WhatsApp only (operator ruling 2026-12-07): SMS codes reveal no dimension.
+		for code in (30034, 21408, 30941, 99999):
+			self.assertFalse(service.record_provider_error(self.account.name, code), code)
 
 	def test_a_queue_refusal_updates_its_dimension(self):
 		from relay.queue.outbound_queue import _process_single
@@ -453,16 +446,66 @@ class TestApi(CapabilityTestCase):
 		)
 		self.assertRaises(frappe.PermissionError, get_capability, self.account.name)
 
-	def test_get_capability_carries_the_type_table(self):
+	def test_get_capability_shows_the_type_for_display(self):
 		from relay.api.capability import get_capability
 
 		self.refresh()
 		summary = get_capability(self.account.name)
-		self.assertEqual(summary["profile_type"], "individual")
-		levels = {r["capability"]: r["level"] for r in summary["profile_capabilities"]}
-		self.assertEqual(levels[c.ISV_ONBOARDING], c.DENIED)
-		self.assertEqual(levels[c.WHATSAPP_SEND], c.ALLOWED)
-		self.assertFalse(summary["destinations"]["DM"]["sms_two_way"])
+		self.assertEqual((summary["profile_type"], summary["converting"]), ("individual", False))
+		self.assertEqual([r["dimension"] for r in summary["capabilities"]], list(c.DIMENSIONS))
+		self.assertNotIn("profile_capabilities", summary)
+
+
+class TestChannelGate(CapabilityTestCase):
+	"""WhatsApp only (operator ruling 2026-12-07): a disabled channel refuses."""
+
+	def disable(self, channel="Twilio"):
+		frappe.db.set_value("Relay Channel", channel, "enabled", 0)
+
+	def test_can_send_and_send_message_refuse_a_disabled_channel(self):
+		self.inbound(self.contact_a)
+		self.disable()
+		decision = send_policy.can_send(self.account.name, self.contact_a.name, "reply")
+		self.assertEqual((decision.allowed, decision.reason), (False, "This channel is not enabled."))
+		before = frappe.db.count("Relay Message", {"account": self.account.name})
+		with self.assertRaises(PermanentRejection) as raised:
+			self.send(PHONE_A, message_body="hi")
+		self.assertIn("This channel is not enabled", str(raised.exception))
+		self.assertEqual(frappe.db.count("Relay Message", {"account": self.account.name}), before)
+
+	def test_the_queue_refuses_a_channel_disabled_after_queueing(self):
+		from relay.queue.outbound_queue import _process_single
+
+		self.inbound(self.contact_a)
+		result = self.send(PHONE_A, message_body="hi")
+		queued = frappe.get_all("Relay Outbound Queue", filters={"thread": result["thread_id"]}, pluck="name")
+		self.disable()
+		adapter = MagicMock()
+		with patch("relay.queue.outbound_queue.get_adapter", return_value=adapter):
+			self.assertEqual(_process_single(queued[0]), "refused")
+		adapter.send.assert_not_called()
+		self.assertIn(
+			"This channel is not enabled", frappe.db.get_value("Relay Outbound Queue", queued[0], "error_log")
+		)
+
+	def test_install_seeds_only_twilio_enabled(self):
+		from relay.install.install import CHANNELS
+
+		enabled = {ch["channel_name"]: ch["enabled"] for ch in CHANNELS}
+		self.assertEqual(enabled, {"Meta Cloud API": 0, "Email": 0, "Twilio": 1})
+
+	def test_the_patch_disables_email_and_meta_and_leaves_twilio(self):
+		from relay.patches import disable_non_whatsapp_channels
+
+		for name in ("Email", "Meta Cloud API", "Twilio"):
+			if frappe.db.exists("Relay Channel", name):
+				frappe.db.set_value("Relay Channel", name, "enabled", 1)
+		disable_non_whatsapp_channels.execute()
+		disable_non_whatsapp_channels.execute()  # idempotent
+		for name in ("Email", "Meta Cloud API"):
+			if frappe.db.exists("Relay Channel", name):
+				self.assertEqual(frappe.db.get_value("Relay Channel", name, "enabled"), 0, name)
+		self.assertEqual(frappe.db.get_value("Relay Channel", "Twilio", "enabled"), 1)
 
 
 class TestLiveCheckGuards(CapabilityTestCase):
