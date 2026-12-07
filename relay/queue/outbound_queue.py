@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import frappe
 
 from relay.compliance import send_policy
-from relay.compliance.consent import check_can_send
+from relay.compliance.consent import check_can_send, is_opt_out_confirmation_row
 from relay.hooks_registry import run_hooks
 from relay.integrations.base_adapter import PermanentRejection
 from relay.integrations.registry import get_adapter
@@ -81,7 +81,13 @@ def _process_single(queue_name: str) -> str:
 		return "skipped"
 
 	contact_doc = frappe.get_doc("Relay Contact", queue_doc.contact)
-	if not check_can_send(contact_doc):
+	# The one recorded exemption from the consent check (#54): the Stop
+	# rule's confirmation to the STOP that opted this contact out. Every
+	# other row to an opted-out contact is cancelled as before. See
+	# relay.compliance.opt_out_confirmation for why and how narrow.
+	opted_out = not check_can_send(contact_doc)
+	consent_exempt = opted_out and is_opt_out_confirmation_row(queue_doc)
+	if opted_out and not consent_exempt:
 		queue_doc.status = "Cancelled"
 		queue_doc.error_log = "Contact has opted out of messaging"
 		queue_doc.save(ignore_permissions=True)
@@ -98,6 +104,7 @@ def _process_single(queue_name: str) -> str:
 		send_policy.kind_for(queue_doc.message_type, queue_doc.content_type, queue_doc.template),
 		template=queue_doc.template or "",
 		media=_media_of(queue_doc),
+		consent_exempt=consent_exempt,
 	)
 	if not decision.allowed:
 		return _mark_refused(queue_doc, str(send_policy.CapabilityRefusal(decision)))

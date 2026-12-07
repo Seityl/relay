@@ -14,6 +14,7 @@ changes). Callers such as RxFlow ask the same thing through
 relay.api.capability.can_send.
 """
 
+import dataclasses
 import mimetypes
 from datetime import timedelta
 
@@ -253,16 +254,25 @@ def can_send(
 	kind: str,
 	template: str = "",
 	media: rules.MediaSpec | None = None,
+	consent_exempt: bool = False,
 ) -> rules.Decision:
-	"""Whether `account` may send `kind` to `contact` now. Never raises on a refusal."""
+	"""Whether `account` may send `kind` to `contact` now. Never raises on a refusal.
+
+	`consent_exempt` is for the queue's STOP confirmation only (#54,
+	relay.compliance.opt_out_confirmation): the contact's opt-out is set
+	aside for that one row and every other dimension is still decided.
+	"""
 	try:
 		rules.parse_kind(kind)
 	except ValueError as e:
 		frappe.throw(str(e))
 	now = frappe.utils.now_datetime()
+	contact_state = build_contact_state(contact, account, now)
+	if consent_exempt:
+		contact_state = dataclasses.replace(contact_state, blocked=False)
 	return rules.decide(
 		build_snapshot(account, now),
-		build_contact_state(contact, account, now),
+		contact_state,
 		kind,
 		now,
 		template=template_state(template),
