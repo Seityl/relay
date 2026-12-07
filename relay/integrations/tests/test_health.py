@@ -145,4 +145,6 @@ class TestHealthApiGate(IntegrationTestCase):
 			self.skipTest("no Relay Account on this site")
 		frappe.set_user("Administrator")
 		with patch("relay.api.health.check_account_health", return_value=HealthResult("OK", "fine")):
-			self.assertEqual(check_account(name), {"account": name, "status": "OK", "message": "fine"})
+			self.assertEqual(
+				check_account(name), {"account": name, "status": "OK", "message": "fine", "capabilities": []}
+			)

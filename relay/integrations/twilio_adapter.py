@@ -39,18 +39,22 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 
 import frappe
 import requests
 from werkzeug.wrappers import Response
 
+from relay.compliance import capability as rules
 from relay.integrations.base_adapter import (
 	Attachment,
 	BaseChannelAdapter,
+	HealthResult,
 	InboundMessage,
 	InboundPayload,
 	NormalizedRecipient,
 	PermanentRejection,
+	ProviderError,
 	StatusEvent,
 	TemplateStatusEvent,
 )
@@ -83,6 +87,11 @@ STATUS_MAP = {
 }
 
 CONTENT_API_ROOT = "https://content.twilio.com/v1"
+
+#: An inbound media URL Twilio hosts, which relay may delete once stored.
+_MEDIA_URL = re.compile(
+	r"^https://api\.twilio\.com/2010-04-01/Accounts/AC[0-9a-fA-F]{32}/Messages/[SM]M[0-9a-fA-F]{32}/Media/ME[0-9a-fA-F]{32}(\.json)?$"
+)
 
 #: WhatsApp approval statuses as Twilio's Content API reports them -> Relay
 #: Template statuses (relay_template.json). Every documented status is here,
@@ -285,16 +294,40 @@ class TwilioAdapter(BaseChannelAdapter):
 			# queue catches PermanentRejection before its bare
 			# `except Exception` and refuses the row outright.
 			body = _error_body(response)
-			if body.get("code") in PERMANENT_CODES:
+			code = body.get("code")
+			if code in PERMANENT_CODES:
 				raise PermanentRejection(
-					f"Twilio rejected the request ({body.get('code')}): {body.get('message') or detail}"
+					f"Twilio rejected the request ({code}): {body.get('message') or detail}",
+					code=code,
+					provider="Twilio",
 				)
-			# The queue catches this and applies its backoff.
-			frappe.throw(f"Twilio rejected the request: {detail}")
+			# The queue catches this and applies its backoff. The code rides
+			# along so the refusal still updates its capability dimension (#46).
+			raise ProviderError(f"Twilio rejected the request: {detail}", code=code, provider="Twilio")
 		except requests.RequestException as e:
 			frappe.log_error(title="Relay Twilio Transport Error", message=f"{url}\n{e}")
 			frappe.throw(f"Could not reach Twilio: {e}")
 		return response.json()
+
+	# --- capability (#46) -------------------------------------------------
+
+	def check_health(self) -> HealthResult:
+		"""The capability report: Trust Hub, the sender, templates (#46).
+
+		It used to be the base default -- "Unknown" -- so a Twilio account
+		refusing every send with 20003 looked no different from a healthy one.
+		"""
+		try:
+			self._auth()
+		except frappe.ValidationError as e:
+			return HealthResult("Failed", f"Account is not configured: {e}")
+		return self.capability_health()
+
+	def fetch_capabilities(self) -> list:
+		"""Read-only GETs: Trust Hub, Senders v2, Content approvals (#46)."""
+		from relay.integrations.twilio_capability import TwilioCapabilityReader
+
+		return TwilioCapabilityReader(self).read()
 
 	# --- templates -------------------------------------------------------
 
@@ -418,22 +451,61 @@ class TwilioAdapter(BaseChannelAdapter):
 
 		return InboundMessage(
 			provider_message_id=sid,
-			from_identifier=NormalizedRecipient(
-				identifier_type="Phone",
-				# `WaId` is bare digits; `From` is `whatsapp:+...`. Using
-				# WaId keeps identifiers in the shape the rest of relay
-				# stores them, so no duplicate Contact is created.
-				identifier_value=self.normalize_identifier(
-					"Phone", payload.get("WaId") or payload.get("From") or ""
-				),
-				display_name=payload.get("ProfileName") or "",
-			),
+			from_identifier=self._sender_identifier(payload),
 			message_type="Freeform",
 			content_type=content_type,
 			body=payload.get("Body") or "",
 			attachments=[a.attachment for a in attachments],
 			raw_payload=dict(payload),
 		)
+
+	def _sender_identifier(self, payload: dict) -> NormalizedRecipient:
+		"""Who wrote: a phone number, or -- with WhatsApp usernames -- a BSUID.
+
+		`WaId` is bare digits; `From` is `whatsapp:+...`. Using WaId keeps
+		identifiers in the shape the rest of relay stores them, so no
+		duplicate Contact is created.
+
+		"If no phone number is present, Twilio populates the `to`, `from`,
+		and `ExternalUserId` fields with the BSUID" (/docs/whatsapp/key-concepts,
+		CONFIRMED; whether it is live for Dominica is UNCONFIRMED). A BSUID is
+		stored as a `Chat ID` identifier, so the same user maps to the same
+		contact without a phone number. Sending TO a BSUID is not documented,
+		so outbound still requires a Phone identifier.
+		"""
+		display = payload.get("ProfileName") or ""
+		phone = payload.get("WaId") or ""
+		if not phone and _is_phone_address(payload.get("From") or ""):
+			phone = payload.get("From")
+		if phone:
+			return NormalizedRecipient("Phone", self.normalize_identifier("Phone", phone), display)
+		bsuid = payload.get("ExternalUserId") or self.normalize_identifier(
+			"Chat ID", payload.get("From") or ""
+		)
+		return NormalizedRecipient("Chat ID", bsuid.strip(), display)
+
+	def discard_provider_media(self, attachment) -> None:
+		"""DELETE the inbound media from Twilio once relay has stored it.
+
+		DELETE .../Messages/{MessageSid}/Media/{Sid}.json -> 204
+		(https://www.twilio.com/docs/messaging/api/media-resource). Retention:
+		relay's File row is the copy of record, so Twilio's is deleted as soon
+		as that row is committed. Only URLs of Twilio's own media resource are
+		touched; a failure is logged and the stored copy stands.
+		"""
+		url = (getattr(attachment, "file_url", "") or "").strip()
+		if not _MEDIA_URL.match(url):
+			return
+		target = url if url.endswith(".json") else f"{url}.json"
+		try:
+			response = requests.delete(target, auth=self._auth(), timeout=30)
+			if response.status_code not in (200, 204, 404):
+				frappe.log_error(
+					title="Relay Twilio Media Not Deleted",
+					message=f"{target}\nHTTP {response.status_code} {response.text[:500]}",
+				)
+		except (requests.RequestException, frappe.ValidationError) as e:
+			frappe.log_error(title="Relay Twilio Media Not Deleted", message=f"{target}\n{e}")
 
 	def _parse_media(self, payload: dict) -> list:
 		"""Twilio hosts media behind the same Basic auth as the API."""
@@ -602,6 +674,13 @@ class TwilioAdapter(BaseChannelAdapter):
 		).decode("utf-8")
 
 		return hmac.compare_digest(expected, signature)
+
+
+def _is_phone_address(value: str) -> bool:
+	bare = (value or "").strip()
+	if bare.startswith("whatsapp:"):
+		bare = bare[len("whatsapp:") :]
+	return bare.lstrip("+").isdigit()
 
 
 class _Media:

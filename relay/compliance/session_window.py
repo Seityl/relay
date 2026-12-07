@@ -66,6 +66,27 @@ def last_inbound_on(contact: str, account: str) -> dict | None:
 	return rows[0] if rows else None
 
 
+def window_state(contact: str, account: str) -> tuple[bool | None, str]:
+	"""(open, refusal sentence) for the contact's window on this account.
+
+	open is None when the provider has no session window, True inside it,
+	False outside it -- the sentence is then the one check_session_window
+	refuses with, so relay.compliance.send_policy (#46) gives callers the
+	same words this module always has.
+	"""
+	if not _provider_window_hours(account):
+		return None, ""
+	try:
+		check_session_window(contact, account, "Freeform")
+	except PermanentRejection as e:
+		return False, str(e)
+	return True, ""
+
+
+def _provider_window_hours(account: str) -> int | None:
+	return window_hours_for_provider(_provider_of(account) or "")
+
+
 def check_session_window(contact: str, account: str, message_type: str) -> None:
 	"""Refuse a freeform send outside the provider's session window.
 
@@ -77,7 +98,7 @@ def check_session_window(contact: str, account: str, message_type: str) -> None:
 	if message_type != "Freeform":
 		return
 
-	hours = window_hours_for_provider(_provider_of(account) or "")
+	hours = _provider_window_hours(account)
 	if not hours:
 		return
 

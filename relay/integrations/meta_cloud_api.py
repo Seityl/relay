@@ -13,6 +13,7 @@ import requests
 from frappe import _
 from werkzeug.wrappers import Response
 
+from relay.compliance import capability as rules
 from relay.integrations.base_adapter import (
 	Attachment,
 	BaseChannelAdapter,
@@ -21,6 +22,7 @@ from relay.integrations.base_adapter import (
 	InboundPayload,
 	NormalizedRecipient,
 	PermanentRejection,
+	ProviderError,
 	StatusEvent,
 	TemplateStatusEvent,
 )
@@ -220,16 +222,22 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 			# #7: classification is scoped to SENDS. `mark_read` shares this
 			# method and passes no codes, so a failed read-receipt is never
 			# mistaken for a refused message.
-			if permanent_codes:
-				error = _meta_error_body(response)
-				code = error.get("code")
-				if code in permanent_codes:
-					raise PermanentRejection(
-						_("Meta refused the message ({0}): {1}").format(
-							code, error.get("message") or response.text
-						)
-					)
-			frappe.throw(_("Failed to send message: {0}").format(response.text))
+			error = _meta_error_body(response)
+			code = error.get("code")
+			if permanent_codes and code in permanent_codes:
+				raise PermanentRejection(
+					_("Meta refused the message ({0}): {1}").format(
+						code, error.get("message") or response.text
+					),
+					code=code,
+					provider="Meta Cloud API",
+				)
+			# The code rides along so a send refusal updates its capability
+			# dimension (#46); mark_read passes no permanent codes and its
+			# caller only logs.
+			raise ProviderError(
+				_("Failed to send message: {0}").format(response.text), code=code, provider="Meta Cloud API"
+			)
 		return response.json()
 
 	def check_health(self) -> HealthResult:
@@ -243,6 +251,63 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 		if response.status_code == 200:
 			return HealthResult("OK", "Provider reachable")
 		return HealthResult("Failed", f"Provider answered HTTP {response.status_code}")
+
+	#: The phone-number fields the capability model reads (#46):
+	#: https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/whatsapp-business-account-phone-number-api
+	CAPABILITY_FIELDS = (
+		"status,quality_rating,name_status,code_verification_status,throughput,"
+		"whatsapp_business_manager_messaging_limit"
+	)
+
+	def fetch_capabilities(self) -> list:
+		"""GET the phone-number node: sender, limit, quality, throughput (#46).
+
+		Business verification is shown only in Meta's Security Center, not
+		through this API, so identity is Unknown by construction; templates
+		arrive by webhook (message_template_status_update) and stay owned by
+		relay.integrations.template_status.
+		"""
+		identity = rules.Observation(
+			rules.IDENTITY,
+			rules.UNKNOWN,
+			"Meta exposes business verification only in Security Center, not through the API",
+		)
+		if not self.token or not self.phone_id:
+			return [
+				identity,
+				rules.Observation(
+					rules.SENDER, rules.UNKNOWN, "Phone number ID or access token is not configured"
+				),
+			]
+		try:
+			response = requests.get(
+				self._url(str(self.phone_id)),
+				headers=self._headers(),
+				params={"fields": self.CAPABILITY_FIELDS},
+				timeout=30,
+			)
+		except requests.RequestException as e:
+			return [identity, rules.Observation(rules.SENDER, rules.UNKNOWN, f"Could not reach Meta: {e}")]
+		if response.status_code != 200:
+			error = _meta_error_body(response)
+			found = [
+				identity,
+				rules.Observation(
+					rules.SENDER,
+					rules.UNKNOWN,
+					f"Meta answered HTTP {response.status_code}: {error.get('message') or response.text[:200]}",
+					code=str(error.get("code") or ""),
+				),
+			]
+			revealed = rules.observation_for_error(error.get("code"), frappe.utils.now_datetime())
+			if revealed is not None:
+				found = [o for o in found if o.dimension != revealed.dimension] + [revealed]
+			return found
+		return [
+			identity,
+			*rules.meta_phone_observations(response.json()),
+			rules.documented_media(rules.META),
+		]
 
 	def mark_read(self, message_id: str):
 		"""Mark a delivered message as read on the provider side."""

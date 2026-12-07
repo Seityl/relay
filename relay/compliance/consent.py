@@ -19,8 +19,13 @@ def process_stop_request(
 	account: str = "",
 	message_doc=None,
 	notes: str = "",
+	source: str = "Inbound",
 ):
-	"""Block a contact and record an opt-out event."""
+	"""Block a contact and record an opt-out event.
+
+	`source` is Inbound for a STOP keyword, Provider when a provider refusal
+	(Twilio 21610) revealed the opt-out (#46).
+	"""
 	contact_doc = _resolve_contact(contact_doc)
 	contact_doc.is_blocked = 1
 	contact_doc.save(ignore_permissions=True)
@@ -31,7 +36,7 @@ def process_stop_request(
 		channel=channel,
 		account=account,
 		source_message=_message_name(message_doc),
-		source="Inbound",
+		source=source,
 		notes=notes or _("User requested to stop messaging"),
 	)
 	frappe.db.commit()

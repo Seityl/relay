@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 
 import frappe
 
+from relay.compliance import send_policy
 from relay.compliance.consent import check_can_send
-from relay.compliance.session_window import check_session_window
 from relay.hooks_registry import run_hooks
 from relay.integrations.base_adapter import PermanentRejection
 from relay.integrations.registry import get_adapter
@@ -88,14 +88,19 @@ def _process_single(queue_name: str) -> str:
 		frappe.db.commit()
 		return "skipped"
 
-	# The session window is re-checked here (#7): a row queued inside the
-	# window can age out of it while it waits. Like the consent check this
-	# runs before the attempt is spent, and the outcome is terminal -- the
-	# provider would refuse the same request every time.
-	try:
-		check_session_window(queue_doc.contact, queue_doc.account, queue_doc.message_type)
-	except PermanentRejection as e:
-		return _mark_refused(queue_doc, str(e))
+	# `can_send` is re-asked here (#7, #46): a row queued inside the window
+	# can age out of it while it waits, and the account's capability can
+	# change (a refusal elsewhere, a poll). Like the consent check this runs
+	# before the attempt is spent, and the outcome is terminal.
+	decision = send_policy.can_send(
+		queue_doc.account,
+		queue_doc.contact,
+		send_policy.kind_for(queue_doc.message_type, queue_doc.content_type, queue_doc.template),
+		template=queue_doc.template or "",
+		media=_media_of(queue_doc),
+	)
+	if not decision.allowed:
+		return _mark_refused(queue_doc, str(send_policy.CapabilityRefusal(decision)))
 
 	queue_doc.status = "Pending"
 	queue_doc.last_attempt_at = frappe.utils.now()
@@ -141,8 +146,10 @@ def _process_single(queue_name: str) -> str:
 		# A deterministic provider refusal (#7): the adapter has already
 		# said what will not change. Retrying cannot help, so the row is
 		# terminal here, not on the backoff.
+		_record_refusal(queue_doc, e)
 		return _mark_refused(queue_doc, str(e))
-	except Exception:
+	except Exception as e:
+		_record_refusal(queue_doc, e)
 		queue_doc.error_log = frappe.get_traceback()
 		if queue_doc.attempts >= MAX_RETRIES:
 			queue_doc.status = "Failed"
@@ -153,6 +160,25 @@ def _process_single(queue_name: str) -> str:
 		queue_doc.save(ignore_permissions=True)
 		frappe.db.commit()
 		return "failed"
+
+
+def _media_of(queue_doc):
+	"""What is known about a media row's item; None for any other kind."""
+	if send_policy.kind_for(queue_doc.message_type, queue_doc.content_type) != "media":
+		return None
+	return send_policy.media_spec(media_url=queue_doc.media_url or "", caption=queue_doc.message_body or "")
+
+
+def _record_refusal(queue_doc, error) -> None:
+	"""Every provider refusal updates the capability dimension its code reveals (#46)."""
+	code = getattr(error, "code", None)
+	if code is None:
+		return
+	from relay.integrations.capability import record_provider_error
+
+	record_provider_error(
+		queue_doc.account, code, str(error), contact=queue_doc.contact, template=queue_doc.template or ""
+	)
 
 
 def _mark_refused(queue_doc, reason: str) -> str:

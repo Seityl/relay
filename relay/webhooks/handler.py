@@ -328,6 +328,9 @@ def _persist_inbound_message(message: InboundMessage, account_name: str):
 	)
 	msg_doc.insert(ignore_permissions=True)
 
+	# Stored on relay -> deleted on the provider, but only after the commit
+	# below: deleting first and then rolling back would lose the only copy.
+	stored = []
 	for attachment in message.attachments:
 		file_doc = None
 		if attachment.content:
@@ -365,6 +368,8 @@ def _persist_inbound_message(message: InboundMessage, account_name: str):
 					reference_name=msg_doc.name,
 				)
 				file_doc = None
+		if file_doc:
+			stored.append(attachment)
 
 		msg_doc.append(
 			"attachments",
@@ -382,6 +387,7 @@ def _persist_inbound_message(message: InboundMessage, account_name: str):
 		msg_doc.save(ignore_permissions=True)
 
 	# Auto read receipt
+	adapter = None
 	if account_name:
 		account = frappe.get_doc("Relay Account", account_name)
 		channel = frappe.get_doc("Relay Channel", account.channel)
@@ -393,6 +399,11 @@ def _persist_inbound_message(message: InboundMessage, account_name: str):
 				frappe.log_error(title="Relay Auto Read Receipt Failed")
 
 	frappe.db.commit()
+
+	# PHI retention (#46): the provider's copy of each stored attachment is
+	# deleted now that relay's File row is committed. Never raises.
+	for attachment in stored if adapter else []:
+		adapter.discard_provider_media(attachment)
 
 	# Run intent classification and auto-reply rules. Failures here must not
 	# break webhook acknowledgement.
@@ -435,10 +446,34 @@ def _persist_status_event(event: StatusEvent):
 	doc.save(ignore_permissions=True)
 	frappe.db.commit()
 
+	if event.status == "Failed":
+		_record_callback_refusal(doc, event.error_payload)
+
 	try:
 		run_hooks("message_status", doc)
 	except Exception:
 		frappe.log_error(title="Relay Message Status Hook Failed")
+
+
+def _record_callback_refusal(doc, error_payload) -> None:
+	"""A failed delivery receipt carries the provider's code (Twilio
+	`ErrorCode`, Meta `errors[].code`); it updates the capability dimension
+	it reveals, like a refusal at send time (#46)."""
+	from relay.compliance.capability import SOURCE_CALLBACK
+	from relay.integrations.capability import record_provider_error
+
+	errors = error_payload if isinstance(error_payload, list) else [error_payload or {}]
+	for error in errors:
+		if isinstance(error, dict) and error.get("code"):
+			record_provider_error(
+				doc.account,
+				error.get("code"),
+				error.get("message") or error.get("title") or "",
+				contact=doc.contact,
+				template=doc.template or "",
+				source=SOURCE_CALLBACK,
+			)
+			frappe.db.commit()
 
 
 def _persist_template_status_event(event: TemplateStatusEvent):

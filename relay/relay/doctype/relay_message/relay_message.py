@@ -7,8 +7,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from relay.compliance import send_policy
 from relay.compliance.consent import check_can_send
-from relay.compliance.session_window import check_session_window
 from relay.queue.outbound_queue import queue_outgoing_message
 from relay.relay.doctype.relay_contact.relay_contact import (
 	RelayContact,
@@ -110,11 +110,23 @@ def send_message(
 	elif interactive_payload:
 		message_type = "Interactive"
 
-	# Consulted before queueing (#7): outside a WhatsApp channel's 24-hour
-	# session window a freeform message is a deterministic provider refusal,
-	# so it is refused here with the reason named instead of being queued to
-	# burn its retries. Templates and Interactive sends are not bound.
-	check_session_window(contact.name, account, message_type)
+	# Consulted before queueing (#7, #46): `can_send` is the one predicate --
+	# the session window (#7) and every capability dimension (compliance
+	# profile, sender, messaging limit, template state, consent, free tier,
+	# media limits). A refusal is raised with its reason, dimension and the
+	# provider code it pre-empts, instead of a doomed queue row.
+	kind = send_policy.kind_for(message_type, content_type, template)
+	media = None
+	if kind == "media":
+		first = (attachments or [{}])[0] or {}
+		media = send_policy.media_spec(
+			media_url=media_url or first.get("file_url") or "",
+			mime_type=first.get("mime_type") or "",
+			size=first.get("file_size"),
+			caption=message_body,
+		)
+	send_policy.enforce(account, contact.name, kind, template=template, media=media)
+	business_initiated = send_policy.is_business_initiated(account, contact.name, message_type)
 
 	doc = frappe.get_doc(
 		{
@@ -125,6 +137,7 @@ def send_message(
 			"direction": "Outgoing",
 			"status": "Pending",
 			"message_type": message_type,
+			"outside_service_window": 1 if business_initiated else 0,
 			"content_type": content_type,
 			"subject": subject,
 			"message_body": message_body,

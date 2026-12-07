@@ -28,7 +28,10 @@
   "webhook_verify_token",
   "is_default_incoming",
   "is_default_outgoing",
-  "allow_auto_read_receipt"
+  "allow_auto_read_receipt",
+  "capability_section",
+  "billing_method_on_file",
+  "require_recorded_opt_in"
  ],
  "fields": [
   {
@@ -99,23 +102,23 @@
    "length": 500
   },
   {
+   "description": "Used to validate incoming webhook signatures",
    "fieldname": "app_secret",
    "fieldtype": "Password",
    "label": "App Secret",
-   "description": "Used to validate incoming webhook signatures",
    "length": 500
   },
   {
+   "description": "Provider-specific secrets and configuration",
    "fieldname": "credentials",
    "fieldtype": "JSON",
-   "label": "Credentials",
-   "description": "Provider-specific secrets and configuration"
+   "label": "Credentials"
   },
   {
+   "description": "Email from-address for this account",
    "fieldname": "default_sender_address",
    "fieldtype": "Data",
-   "label": "Default Sender Address",
-   "description": "Email from-address for this account"
+   "label": "Default Sender Address"
   },
   {
    "default": "https://graph.facebook.com",
@@ -156,11 +159,37 @@
    "fieldname": "allow_auto_read_receipt",
    "fieldtype": "Check",
    "label": "Allow Auto Read Receipt"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "capability_section",
+   "fieldtype": "Section Break",
+   "label": "WhatsApp Capability"
+  },
+  {
+   "default": "0",
+   "description": "Set by the operator when the WhatsApp business has a payment method with Meta. Without one, Meta stops delivering service messages after the free 1,000 per number per month (since 2026-10-01), so relay refuses them past the tier.",
+   "fieldname": "billing_method_on_file",
+   "fieldtype": "Check",
+   "label": "Billing Method On File"
+  },
+  {
+   "default": "0",
+   "description": "Refuse business-initiated (template) messages to contacts with no Opt-In in the Relay Consent Log. Off by default: Meta accepts opt-in gathered off-platform (in person, on paper), which relay cannot see unless it is recorded.",
+   "fieldname": "require_recorded_opt_in",
+   "fieldtype": "Check",
+   "label": "Require Recorded Opt-In"
   }
  ],
  "index_web_pages_for_search": 1,
- "links": [],
- "modified": "2026-07-18 17:02:57.932017",
+ "links": [
+  {
+   "group": "Capability",
+   "link_doctype": "Relay Account Capability",
+   "link_fieldname": "account"
+  }
+ ],
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Relay",
  "name": "Relay Account",
@@ -180,6 +209,8 @@
    "write": 1
   },
   {
+   "amend": 0,
+   "cancel": 0,
    "create": 0,
    "delete": 0,
    "email": 0,
@@ -190,11 +221,11 @@
    "role": "Relay User",
    "share": 0,
    "submit": 0,
-   "cancel": 0,
-   "amend": 0,
    "write": 0
   },
   {
+   "amend": 0,
+   "cancel": 0,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -205,8 +236,6 @@
    "role": "Relay Manager",
    "share": 1,
    "submit": 0,
-   "cancel": 0,
-   "amend": 0,
    "write": 1
   }
  ],

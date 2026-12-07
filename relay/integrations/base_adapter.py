@@ -16,7 +16,21 @@ import frappe
 from werkzeug.wrappers import Response
 
 
-class PermanentRejection(frappe.ValidationError):
+class ProviderError(frappe.ValidationError):
+	"""A provider refused a request and said why (#46).
+
+	`code` is the provider's error code (Twilio 63018, Meta 131047, ...) so
+	the refusal can update the capability dimension it reveals. Subclassing
+	frappe.ValidationError keeps every existing caller's handling unchanged.
+	"""
+
+	def __init__(self, message: str = "", code=None, provider: str = ""):
+		super().__init__(message)
+		self.code = code
+		self.provider = provider
+
+
+class PermanentRejection(ProviderError):
 	"""A refusal that will not change by retrying (Seityl/relay#7).
 
 	Adapters raise it when the provider refuses a send for a reason that is
@@ -99,6 +113,20 @@ class HealthResult:
 
 	status: str = "Unknown"  # "OK" | "Failed" | "Unknown" (the channel cannot say)
 	message: str = ""
+	#: The capability report (#46): one dict per dimension, when the channel has one.
+	capabilities: list = field(default_factory=list)
+
+
+def _observation_dict(observation) -> dict:
+	return {
+		"dimension": observation.dimension,
+		"status": observation.status,
+		"detail": observation.detail,
+		"provider_value": observation.provider_value,
+		"source": observation.source,
+		"code": observation.code,
+		"profile_type": observation.profile_type,
+	}
 
 
 @dataclass
@@ -192,6 +220,34 @@ class BaseChannelAdapter(ABC):
 		Implementations return a result; they never raise.
 		"""
 		return HealthResult("Unknown", "This channel does not support health checks")
+
+	def fetch_capabilities(self) -> list:
+		"""Read what the provider says the account can do (#46).
+
+		Returns relay.compliance.capability.Observation values, read-only
+		calls only. The default reads nothing: a channel with no capability
+		model (Email) reports no dimensions. Implementations never raise; a
+		provider they cannot reach is an Unknown observation naming why.
+		"""
+		return []
+
+	def capability_health(self) -> HealthResult:
+		"""check_health built from fetch_capabilities: the capability report."""
+		from relay.compliance.capability import summarize
+
+		observations = self.fetch_capabilities()
+		status, message = summarize(observations)
+		return HealthResult(status, message, capabilities=[_observation_dict(o) for o in observations])
+
+	def discard_provider_media(self, attachment) -> None:
+		"""Delete an inbound media item from the provider once relay stored it.
+
+		Twilio keeps inbound media "until you delete the related Media
+		subresource instance" (/docs/messaging/api/media-resource), and a
+		prescription photo is PHI. The default does nothing: Meta's media
+		expires by itself ("Media IDs in webhooks expire after 7 days").
+		"""
+		return None
 
 	def supports(self, feature: str) -> bool:
 		"""Return whether this adapter supports a capability.
