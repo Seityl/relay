@@ -1,0 +1,90 @@
+[
+ {
+  "app": "relay",
+  "description": "Reports a problem or is unhappy.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Complaint",
+  "keywords": "complaint\nbad\nterrible\nwrong\nmissing\nnot working\nunhappy\nfrustrated",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Complaint",
+  "priority": 60
+ },
+ {
+  "app": "relay",
+  "description": "For rules that answer when nothing else matched.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Fallback",
+  "keywords": "",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Fallback",
+  "priority": 100
+ },
+ {
+  "app": "relay",
+  "description": "Says hello.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Greeting",
+  "keywords": "hi\nhello\nhey\ngood morning\ngood afternoon\ngood evening",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Greeting",
+  "priority": 50
+ },
+ {
+  "app": "relay",
+  "description": "Asks for help or a person.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Help",
+  "keywords": "help\nsupport\nassistance\ncontact",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Help",
+  "priority": 10
+ },
+ {
+  "app": "relay",
+  "description": "No keyword matched.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Other",
+  "keywords": "",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Other",
+  "priority": 100
+ },
+ {
+  "app": "relay",
+  "description": "No keyword matched and the message contains a question mark.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Question",
+  "keywords": "",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Question",
+  "priority": 100
+ },
+ {
+  "app": "relay",
+  "description": "The whole message is an opt-in keyword (START, UNSTOP, ...). Decided by relay's built-in keywords.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Start",
+  "keywords": "",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Start",
+  "priority": 100
+ },
+ {
+  "app": "relay",
+  "description": "The whole message is an opt-out keyword (STOP, UNSUBSCRIBE, ...). Decided by relay's built-in keywords.",
+  "docstatus": 0,
+  "doctype": "Relay Intent",
+  "intent_name": "Stop",
+  "keywords": "",
+  "modified": "2026-12-07 21:00:00.000000",
+  "name": "Stop",
+  "priority": 100
+ }
+]

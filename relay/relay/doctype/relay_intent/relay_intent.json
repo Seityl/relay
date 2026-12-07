@@ -1,0 +1,109 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:intent_name",
+ "creation": "2026-12-07 21:00:00.000000",
+ "description": "An intent an inbound message can be classified as. Relay ships its generic intents; an app that uses relay ships its own as fixtures. Rows an app owns are re-synced on every migrate.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "intent_name",
+  "app",
+  "priority",
+  "column_break_1",
+  "description",
+  "section_break_1",
+  "keywords"
+ ],
+ "fields": [
+  {
+   "fieldname": "intent_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Intent Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "The app that ships this intent as a fixture; its rows are overwritten on every migrate. Empty for an intent this site added.",
+   "fieldname": "app",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "App",
+   "read_only": 1
+  },
+  {
+   "default": "100",
+   "description": "When two intents match the same number of keywords, the lower number wins.",
+   "fieldname": "priority",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Priority",
+   "read_only_depends_on": "eval:doc.app"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description",
+   "read_only_depends_on": "eval:doc.app"
+  },
+  {
+   "fieldname": "section_break_1",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "One per line. A message scores one point per keyword it contains anywhere, case-insensitively. Stop and Start take none: opt-out and opt-in are decided by relay's built-in whole-message keywords.",
+   "fieldname": "keywords",
+   "fieldtype": "Small Text",
+   "label": "Keywords",
+   "read_only_depends_on": "eval:doc.app"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-07 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Relay",
+ "name": "Relay Intent",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Relay Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "print": 1,
+   "read": 1,
+   "role": "Relay User"
+  }
+ ],
+ "sort_field": "priority",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

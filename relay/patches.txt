@@ -8,4 +8,7 @@ relay.patches.migrate_v0_2_medium_agnostic
 relay.patches.seed_twilio_channel
 relay.patches.backfill_last_inbound_at
 relay.patches.disable_non_whatsapp_channels
+# Before disable_default_auto_reply_rules: that patch saves rules, and a
+# rule's intent Link must resolve (#52).
+relay.patches.create_relay_intents_for_rule_values
 relay.patches.disable_default_auto_reply_rules

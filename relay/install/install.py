@@ -4,13 +4,15 @@
 """Post-install setup for Relay."""
 
 import frappe
+from frappe.utils.fixtures import sync_fixtures
 
-# Every rule ships disabled (operator ruling 2026-12-07, #50): each pharmacy
+# Every rule ships disabled (operator ruling 2026-12-07, #50): each site
 # enables and edits the ones it wants. Live, an inbound WhatsApp "hello"
 # auto-queued this Greeting reply before anyone had approved it.
-# relay.patches.disable_default_auto_reply_rules compares rows against this
-# constant to find the ones nobody has edited -- change wording here and the
-# patch no longer recognises the old wording as a default.
+# Only generic rules live here (#52): an app that uses relay seeds its own
+# domain rules, linked to the intents it ships as fixtures.
+# relay.patches.disable_default_auto_reply_rules compared rows against this
+# constant once, on sites that predate #50; it has run everywhere it will run.
 DEFAULT_AUTO_REPLY_RULES = [
 	{
 		"rule_name": "Stop / Unsubscribe",
@@ -41,42 +43,9 @@ DEFAULT_AUTO_REPLY_RULES = [
 		"match_type": "Intent",
 		"intent": "Greeting",
 		"response_type": "Freeform",
-		"response_body": "Hello! Welcome to our pharmacy. How can we assist you today?",
+		"response_body": "Hello! Thanks for getting in touch. How can we assist you today?",
 		"set_thread_status": "Bot Handling",
 		"add_tags": "greeting",
-	},
-	{
-		"rule_name": "Refill Request",
-		"enabled": 0,
-		"priority": 110,
-		"match_type": "Intent",
-		"intent": "Refill",
-		"response_type": "Freeform",
-		"response_body": "We can help with your refill. A team member will review your request shortly.",
-		"set_thread_status": "Awaiting Agent",
-		"add_tags": "refill",
-	},
-	{
-		"rule_name": "Prescription Question",
-		"enabled": 0,
-		"priority": 120,
-		"match_type": "Intent",
-		"intent": "Prescription",
-		"response_type": "Freeform",
-		"response_body": "We can assist with your prescription. A team member will be with you shortly.",
-		"set_thread_status": "Awaiting Agent",
-		"add_tags": "prescription",
-	},
-	{
-		"rule_name": "Delivery Tracking",
-		"enabled": 0,
-		"priority": 130,
-		"match_type": "Intent",
-		"intent": "Delivery",
-		"response_type": "Freeform",
-		"response_body": "Let us check your delivery status. A team member will update you shortly.",
-		"set_thread_status": "Awaiting Agent",
-		"add_tags": "delivery",
 	},
 	{
 		"rule_name": "Help Request",
@@ -178,7 +147,14 @@ def create_roles():
 
 
 def seed_default_auto_reply_rules():
-	"""Create the default auto-reply rules that do not exist yet, all disabled."""
+	"""Create the default auto-reply rules that do not exist yet, all disabled.
+
+	Syncs relay's own fixtures first (#52): a rule's intent is a Link to a
+	Relay Intent, and Frappe's install runs after_install BEFORE it syncs the
+	app's fixtures, so on a fresh install the intents would not exist yet.
+	sync_fixtures is idempotent (it overwrites relay's rows with themselves).
+	"""
+	sync_fixtures("relay")
 	for rule_data in DEFAULT_AUTO_REPLY_RULES:
 		if not frappe.db.exists("Relay Auto Reply Rule", rule_data["rule_name"]):
 			frappe.get_doc({"doctype": "Relay Auto Reply Rule", **rule_data}).insert(ignore_permissions=True)

@@ -76,9 +76,9 @@
   },
   {
    "fieldname": "intent",
-   "fieldtype": "Select",
+   "fieldtype": "Link",
    "label": "Intent",
-   "options": "\nQuestion\nRefill\nPrescription\nDelivery\nStop\nStart\nHelp\nGreeting\nComplaint\nFallback\nOther"
+   "options": "Relay Intent"
   },
   {
    "fieldname": "section_break_1",
@@ -171,7 +171,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-17 16:30:00.000000",
+ "modified": "2026-12-07 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Relay",
  "name": "Relay Auto Reply Rule",
