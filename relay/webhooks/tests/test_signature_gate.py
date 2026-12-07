@@ -83,9 +83,7 @@ class _Request:
 
 def _sign(url: str, params: dict) -> str:
 	payload = url + "".join(f"{k}{params[k]}" for k in sorted(params))
-	return base64.b64encode(
-		hmac.new(AUTH_TOKEN.encode(), payload.encode(), hashlib.sha1).digest()
-	).decode()
+	return base64.b64encode(hmac.new(AUTH_TOKEN.encode(), payload.encode(), hashlib.sha1).digest()).decode()
 
 
 class TestSignatureGate(IntegrationTestCase):

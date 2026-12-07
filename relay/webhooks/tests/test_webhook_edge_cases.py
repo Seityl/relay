@@ -147,9 +147,7 @@ class TestAnUnstorableStatus(IntegrationTestCase):
 					"status": "Active",
 					"channel": TWILIO_CHANNEL,
 					"access_token": "edgecase-twilio-auth-token",
-					"credentials": json.dumps(
-						{"account_sid": "AC00000000000000000000000000000000"}
-					),
+					"credentials": json.dumps({"account_sid": "AC00000000000000000000000000000000"}),
 				}
 			).insert(ignore_permissions=True)
 
@@ -196,9 +194,7 @@ class TestAnUnstorableStatus(IntegrationTestCase):
 							"field": "messages",
 							"value": {
 								"metadata": {"phone_number_id": PHONE_ID},
-								"contacts": [
-									{"wa_id": PHONE, "profile": {"name": "edge case patient"}}
-								],
+								"contacts": [{"wa_id": PHONE, "profile": {"name": "edge case patient"}}],
 								"messages": [
 									{
 										"from": PHONE,
@@ -290,7 +286,8 @@ class TestAnUnstorableStatus(IntegrationTestCase):
 		named = [
 			c
 			for c in self.log_error.call_args_list
-			if media_id in str(c.kwargs.get("title", "")) and "something-new" in str(c.kwargs.get("title", ""))
+			if media_id in str(c.kwargs.get("title", ""))
+			and "something-new" in str(c.kwargs.get("title", ""))
 		]
 		self.assertTrue(named, f"the unstorable status was not named: {self.log_error.call_args_list}")
 
@@ -313,9 +310,7 @@ class TestAnUnresolvableWebhook(IntegrationTestCase):
 		# site's seed left flagged: no account is the default incoming
 		# target for the duration of the test (in-transaction; the class
 		# rollback restores it).
-		for flagged in frappe.get_all(
-			"Relay Account", filters={"is_default_incoming": 1}, pluck="name"
-		):
+		for flagged in frappe.get_all("Relay Account", filters={"is_default_incoming": 1}, pluck="name"):
 			frappe.db.set_value("Relay Account", flagged, "is_default_incoming", 0)
 
 	def test_a_webhook_that_resolves_no_account_is_refused_not_silently_dropped(self):
