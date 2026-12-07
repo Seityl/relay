@@ -40,6 +40,7 @@ import hashlib
 import hmac
 import json
 import re
+from urllib.parse import quote_plus
 
 import frappe
 import requests
@@ -127,6 +128,55 @@ MEDIA_KINDS = (
 #: - 21608 unverified recipient on a trial / compliance-gated account.
 #: - 21610 recipient unsubscribed (replied STOP).
 PERMANENT_CODES = frozenset({20003, 21211, 63016, 21608, 21610})
+
+
+#: The shared inbound endpoint (webhooks/handler.py `receive`).
+WEBHOOK_PATH = "/api/method/relay.webhooks.handler.receive"
+
+
+def webhook_url(account_name: str) -> str:
+	"""The URL Twilio posts to for one Relay Account: inbound and status callbacks.
+
+	Carries `?account=` because that is the only provider-neutral
+	discriminator the shared webhook handler has (`webhooks/handler.py`);
+	without it a Twilio callback is attributed to whichever account happens
+	to be the default incoming.
+
+	The name is encoded with `quote_plus` (#49). Raw, a name with spaces is
+	not a URL -- Twilio refused it as 11321 "Misconfigured webhook". `+`
+	rather than `%20` because the reverse proxy in front of the bench
+	forwards spaces as `+` whatever it was given (observed in nginx's log on
+	rxflow-dev), so the URL Twilio signs is the URL the bench receives. One
+	helper for the StatusCallback relay sends and the inbound URL the Relay
+	Account form shows, so the two cannot drift.
+	"""
+	return f"{frappe.utils.get_url()}{WEBHOOK_PATH}?account={quote_plus(account_name or '')}"
+
+
+def _signed_url_variants(url: str) -> list:
+	"""Every spelling of `url` Twilio may have signed, the received one first.
+
+	WHY (#49, live on rxflow-dev): Twilio signs the URL exactly as it was
+	configured, and the reverse proxy re-encodes the query before the bench
+	sees it -- a sender configured as `?account=Seityl%20Dev%20WhatsApp`
+	arrived as `?account=Seityl+Dev+WhatsApp`. Rebuilt from the received
+	query, the URL no longer matched what was signed, and a genuine webhook
+	was refused 401 (Twilio 11200).
+
+	So the URL is tried in a small, fixed set of equivalent encodings of the
+	same query: as received; `+` re-encoded as `%20`; `%20` decoded to `+`.
+	A literal plus arrives as `%2B` and is untouched by either rewrite.
+	This widens which spelling is hashed, never whether the HMAC with the
+	Auth Token is required: every candidate is still checked against it.
+	"""
+	variants = [url]
+	if "?" in url:
+		origin, query = url.split("?", 1)
+		for rewritten in (query.replace("+", "%20"), query.replace("%20", "+")):
+			candidate = f"{origin}?{rewritten}"
+			if candidate not in variants:
+				variants.append(candidate)
+	return variants
 
 
 def _scheme(value: str) -> str:
@@ -271,16 +321,8 @@ class TwilioAdapter(BaseChannelAdapter):
 		return fields
 
 	def _callback_url(self) -> str:
-		"""Where Twilio should post delivery receipts.
-
-		Carries `?account=` because that is the only provider-neutral
-		discriminator the shared webhook handler has
-		(`webhooks/handler.py:151-156`); without it a Twilio callback is
-		attributed to whichever account happens to be the default incoming.
-		"""
-		return (
-			f"{frappe.utils.get_url()}/api/method/relay.webhooks.handler.receive?account={self.account.name}"
-		)
+		"""Where Twilio should post delivery receipts: `webhook_url` for this account."""
+		return webhook_url(self.account.name)
 
 	def _post(self, path: str, payload: dict) -> dict:
 		url = f"{API_ROOT}/{path.lstrip('/')}"
@@ -667,13 +709,16 @@ class TwilioAdapter(BaseChannelAdapter):
 			return False
 
 		params = request.form.to_dict() if request.form else {}
-		payload = self._signed_url(request) + "".join(f"{k}{params[k]}" for k in sorted(params))
+		body = "".join(f"{k}{params[k]}" for k in sorted(params))
 
-		expected = base64.b64encode(
-			hmac.new(token.encode("utf-8"), payload.encode("utf-8"), hashlib.sha1).digest()
-		).decode("utf-8")
-
-		return hmac.compare_digest(expected, signature)
+		# Every candidate is compared (no short-circuit), each with compare_digest.
+		matched = False
+		for url in _signed_url_variants(self._signed_url(request)):
+			expected = base64.b64encode(
+				hmac.new(token.encode("utf-8"), (url + body).encode("utf-8"), hashlib.sha1).digest()
+			).decode("utf-8")
+			matched = hmac.compare_digest(expected, signature) or matched
+		return matched
 
 
 def _is_phone_address(value: str) -> bool:
