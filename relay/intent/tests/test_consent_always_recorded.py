@@ -182,16 +182,23 @@ class TestConsentAlwaysRecorded(IntegrationTestCase):
 		self.assertEqual([e.event_type for e in self._consent_events(contact.name)], ["Opt-Out"])
 		self._assert_nothing_sent(contact.name)
 
-	# --- the matching semantics -------------------------------------------
+	# --- whole-message matching (#54) -------------------------------------
 
-	def test_an_ordinary_message_containing_stop_is_an_opt_out_under_the_existing_matching(self):
-		"""PIN, not endorsement: matching is the intent engine's keyword
-		score, substring-based, ties going to Stop (it is first in
-		INTENT_KEYWORDS). "don't stop my refill" scores Stop 1, Refill 1, so
-		it is an opt-out -- exactly as the Stop rule matched it before #50.
-		Changing that is a separate decision; this test makes it visible.
-		"""
-		message = self._inbound("don't stop my refill")
+	def test_a_stop_with_whitespace_and_punctuation_is_an_opt_out(self):
+		for body in (" stop. ", "Stop!"):
+			with self.subTest(body=body):
+				frappe.db.savepoint("each_body")
+				message = self._inbound(body)
+				self.assertTrue(frappe.db.get_value("Relay Contact", message.contact, "is_blocked"))
+				self.assertEqual([e.event_type for e in self._consent_events(message.contact)], ["Opt-Out"])
+				frappe.db.rollback(save_point="each_body")
 
-		self.assertTrue(frappe.db.get_value("Relay Contact", message.contact, "is_blocked"))
-		self.assertEqual([e.event_type for e in self._consent_events(message.contact)], ["Opt-Out"])
+	def test_an_ordinary_message_containing_a_keyword_is_not_an_opt_out(self):
+		"""#54 ruling: only the WHOLE message is a consent keyword. Before,
+		substring scoring unsubscribed the patient who wrote "don't stop my
+		refill", and they silently stopped getting prescription messages."""
+		for body in ("don't stop my refill", "cancel my appointment"):
+			with self.subTest(body=body):
+				message = self._inbound(body)
+				self.assertFalse(frappe.db.get_value("Relay Contact", message.contact, "is_blocked"))
+				self.assertEqual(self._consent_events(message.contact), [])

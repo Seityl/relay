@@ -14,7 +14,14 @@ class TestIntentDetection(unittest.TestCase):
 	"""Pure-function tests for keyword / intent detection."""
 
 	def test_detect_stop(self):
-		self.assertEqual(_detect_intent_from_text("please stop messaging me"), "Stop")
+		self.assertEqual(_detect_intent_from_text("STOP"), "Stop")
+
+	def test_a_sentence_containing_stop_is_not_the_stop_intent(self):
+		"""#54: Stop/Start are whole-message only, for rules as for consent."""
+		self.assertEqual(_detect_intent_from_text("please stop messaging me"), "Other")
+		self.assertEqual(_detect_intent_from_text("don't stop my refill"), "Refill")
+		self.assertEqual(_detect_intent_from_text("cancel my appointment"), "Other")
+		self.assertEqual(_detect_intent_from_text("can I restart my order?"), "Question")
 
 	def test_detect_refill(self):
 		self.assertEqual(_detect_intent_from_text("I need a refill of my meds"), "Refill")
@@ -71,25 +78,67 @@ class TestRuleMatching(unittest.TestCase):
 
 
 class TestConsentEventFor(unittest.TestCase):
-	"""The pure opt-out / opt-in predicate (#50): the intent engine's own
-	keyword detection, no second keyword list."""
+	"""The pure opt-out / opt-in predicate (#50, #54): only the WHOLE message,
+	trimmed, case-insensitive, surrounding punctuation and whitespace ignored."""
 
-	def test_stop_and_start(self):
-		from relay.intent.keywords import OPT_IN, OPT_OUT, consent_event_for
+	def test_whole_message_opt_out(self):
+		from relay.intent.keywords import OPT_OUT, consent_event_for
 
-		self.assertEqual(consent_event_for("STOP"), OPT_OUT)
-		self.assertEqual(consent_event_for("please unsubscribe me"), OPT_OUT)
-		self.assertEqual(consent_event_for("START"), OPT_IN)
-		self.assertEqual(consent_event_for("hello"), "")
-		self.assertEqual(consent_event_for(""), "")
+		for text in ("STOP", " stop. ", "Stop!", "stop", "\tSTOP\n", "...STOP!!!", "Opt Out", "opt-out"):
+			self.assertEqual(consent_event_for(text), OPT_OUT, repr(text))
 
-	def test_an_ordinary_sentence_with_stop_is_an_opt_out(self):
-		"""PIN of the existing semantics: substring keyword scores, ties to
-		Stop. Stop 1 / Refill 1 here, so this is an opt-out."""
-		from relay.intent.keywords import OPT_OUT, consent_event_for, detect_intent
+	def test_every_twilio_opt_out_keyword(self):
+		from relay.intent.keywords import OPT_OUT, consent_event_for
 
-		self.assertEqual(detect_intent("don't stop my refill"), "Stop")
-		self.assertEqual(consent_event_for("don't stop my refill"), OPT_OUT)
+		for text in ("STOP", "UNSUBSCRIBE", "STOPALL", "CANCEL", "END", "QUIT", "OPT OUT"):
+			self.assertEqual(consent_event_for(text), OPT_OUT, text)
+
+	def test_a_sentence_containing_a_keyword_is_not_consent(self):
+		from relay.intent.keywords import consent_event_for
+
+		for text in (
+			"don't stop my refill",
+			"cancel my appointment",
+			"please unsubscribe me",
+			"stop it",
+			"STOP STOP",
+			"when do you end today",
+			"can I start a refill",
+			"hello",
+			"",
+		):
+			self.assertEqual(consent_event_for(text), "", repr(text))
+
+	def test_whole_message_opt_in(self):
+		from relay.intent.keywords import OPT_IN, consent_event_for
+
+		for text in (
+			"START",
+			" start. ",
+			"Unstop!",
+			"UNSTOP",
+			"subscribe",
+			"resubscribe",
+			"opt in",
+			"opt-in",
+		):
+			self.assertEqual(consent_event_for(text), OPT_IN, repr(text))
+
+	def test_yes_is_not_an_opt_in(self):
+		"""Twilio also honours YES; relay does not without an operator ruling
+		(#54): a patient's YES usually answers a refill reminder."""
+		from relay.intent.keywords import consent_event_for
+
+		self.assertEqual(consent_event_for("YES"), "")
+
+	def test_rules_and_consent_cannot_disagree(self):
+		from relay.intent.keywords import OPT_IN, OPT_OUT, consent_event_for, detect_intent
+
+		for text in ("STOP", " stop. ", "don't stop my refill", "START", "can I start a refill", "QUIT"):
+			event = consent_event_for(text)
+			intent = detect_intent(text)
+			self.assertEqual(event == OPT_OUT, intent == "Stop", text)
+			self.assertEqual(event == OPT_IN, intent == "Start", text)
 
 	def test_the_predicate_module_is_pure(self):
 		import ast
