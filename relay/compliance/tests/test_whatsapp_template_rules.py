@@ -71,11 +71,22 @@ class TestVariables(unittest.TestCase):
 		)
 		self.assertTrue(any("next to each other" in p for p in found), found)
 
-	def test_variables_separated_only_by_punctuation_are_adjacent(self):
+	def test_variables_separated_only_by_a_line_break_are_adjacent(self):
 		found = wt.problems(
-			_spec("Hi {{1}}, {{2}} is the prescription that is ready for you to collect. Thank you.")
+			_spec("Hi {{1}}\n{{2}} is the prescription that is ready for you to collect. Thank you.")
 		)
 		self.assertTrue(any("next to each other" in p for p in found), found)
+
+	def test_variables_with_punctuation_between_them_are_not_called_adjacent(self):
+		# The approved delivery_update reads "prescription {{2}}: {{3}}."; neither
+		# Twilio nor Meta documents punctuation alone as adjacency.
+		found = wt.problems(
+			_spec(
+				"Hi {{1}}, an update on prescription {{2}}: {{3}}. Reply if you have any questions.",
+				{1: "a", 2: "b", 3: "c"},
+			)
+		)
+		self.assertFalse(any("next to each other" in p for p in found), found)
 
 	def test_a_variable_without_a_sample_is_refused_naming_it(self):
 		found = wt.problems(_spec(samples={1: "Ann"}))

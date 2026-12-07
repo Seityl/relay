@@ -51,10 +51,11 @@ URL_MAX = 2000
 
 _NAME = re.compile(r"^[a-z0-9_]+$")
 _VARIABLE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
-#: Two variables with no word character between them: "{{1}} {{2}}" and
-#: "{{1}}, {{2}}" alike. Twilio: "there needs to be characters separated by a
-#: space between the variables".
-_ADJACENT = re.compile(r"\}\}[^\w{}]*\{\{")
+#: Two variables with only whitespace between them. Twilio: "Meta considers
+#: variables separated only by a space as next to each other." Punctuation
+#: between them ("{{2}}: {{3}}") is not called adjacent by either Twilio or
+#: Meta, so it is not refused here.
+_ADJACENT = re.compile(r"\}\}\s*\{\{")
 #: What may trail a final variable and still leave it "at the end".
 _TRAILING = " \t\r\n.,;:!?)]\"'"
 
