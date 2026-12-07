@@ -21,13 +21,6 @@ THROUGHPUT = "throughput"
 MEDIA = "media"
 #: 20003 while the identity profile is approved: credentials, region or subaccount.
 CREDENTIALS = "credentials"
-#: SMS-side facts recorded from refusals; relay has no SMS adapter yet, so they
-#: never gate a WhatsApp send. 30034/30023/30032.
-SMS_REGISTRATION = "sms_registration"
-#: Content refused as Rx promotion (30941/30565).
-CONTENT_POLICY = "content_policy"
-#: Destination reachability: geo permission (21408), landline (21614).
-DESTINATION = "destination"
 
 #: Every dimension, in report order. The Relay Account Capability Select
 #: carries the same list; a test pins the two together.
@@ -43,10 +36,11 @@ DIMENSIONS = (
 	THROUGHPUT,
 	MEDIA,
 	CREDENTIALS,
-	SMS_REGISTRATION,
-	CONTENT_POLICY,
-	DESTINATION,
 )
+
+#: Not a stored dimension: `decide` names it when the account's Relay Channel
+#: is disabled (WhatsApp-only ruling, 2026-12-07).
+CHANNEL = "channel"
 
 OK = "OK"
 WARNING = "Warning"
@@ -107,7 +101,7 @@ class Observation:
 	code: str = ""
 	#: When a refusal-derived fact stops being trusted. None: until replaced.
 	expires_at: datetime | None = None
-	#: Identity only: individual | business_direct | business_isv | unknown.
+	#: Identity only: individual | business | unknown (display only).
 	profile_type: str = ""
 	#: What was observed, for the record: policy SID and friendly_name,
 	#: end-user types, converting, the sender's raw limit and quality, ...
@@ -128,8 +122,10 @@ class Snapshot:
 	service_messages_month: int = 0
 	billing_method_on_file: bool = False
 	require_recorded_opt_in: bool = False
-	#: individual | business_direct | business_isv | unknown (identity observation).
+	#: individual | business | unknown (identity observation; display only).
 	profile_type: str = ""
+	#: The account's Relay Channel is enabled. Only Twilio WhatsApp is, by default.
+	channel_enabled: bool = True
 
 	@property
 	def whatsapp(self) -> bool:

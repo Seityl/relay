@@ -76,9 +76,8 @@ class TwilioCapabilityReader:
 		to a business profile keeps the BU SID is UNCONFIRMED
 		(twilio-profile-types.md §(c)). The type comes from the Policy's
 		friendly_name (GET /v1/Policies/{sid}) and, for a primary profile,
-		from its EndUsers (EntityAssignments -> EndUsers: `type`, and
-		`attributes.business_identity` on customer_profile_business_information).
-		Neither primary policy SID is published, so none is hardcoded.
+		from its EndUsers (EntityAssignments -> EndUsers: `type`). Neither
+		primary policy SID is published, so none is hardcoded.
 		"""
 		policy_names: dict = {}
 		resolved = []
@@ -87,11 +86,9 @@ class TwilioCapabilityReader:
 			if policy_sid not in policy_names:
 				policy_names[policy_sid] = self._policy_name(policy_sid)
 			policy_name = policy_names[policy_sid]
-			end_user_types, business_identity = (), ""
-			if rules.is_primary_policy(policy_sid, policy_name) or (
-				policy_sid not in rules.NON_PRIMARY_POLICIES and not policy_name
-			):
-				end_user_types, business_identity = self._end_users(raw.get("sid") or "")
+			end_user_types = ()
+			if rules.is_primary_policy(policy_name) or not policy_name:
+				end_user_types = self._end_users(raw.get("sid") or "")
 			resolved.append(
 				rules.TrustHubProfile(
 					sid=raw.get("sid") or "",
@@ -100,7 +97,6 @@ class TwilioCapabilityReader:
 					friendly_name=raw.get("friendly_name") or "",
 					policy_name=policy_name,
 					end_user_types=end_user_types,
-					business_identity=business_identity,
 					errors=tuple(
 						(e.get("code") if isinstance(e, dict) else e) for e in (raw.get("errors") or [])
 					),
@@ -109,39 +105,32 @@ class TwilioCapabilityReader:
 		return resolved
 
 	def _policy_name(self, policy_sid: str) -> str:
-		if not policy_sid or policy_sid in rules.NON_PRIMARY_POLICIES:
-			return rules.NON_PRIMARY_POLICIES.get(policy_sid, "")
+		if not policy_sid:
+			return ""
 		try:
 			return (self._get(TRUST_HUB_POLICY.format(sid=policy_sid)) or {}).get("friendly_name") or ""
 		except _ReadFailed:
 			return ""
 
 	def _end_users(self, profile_sid: str) -> tuple:
-		"""(EndUser types, business_identity) attached to one profile."""
+		"""The EndUser types attached to one profile, recorded as seen (the
+		individual EndUser type's name is undocumented)."""
 		if not profile_sid:
-			return (), ""
-		types, identity = [], ""
+			return ()
 		try:
 			assignments = self._get_all(TRUST_HUB_ASSIGNMENTS.format(sid=profile_sid), "results")
 		except _ReadFailed:
-			return (), ""
+			return ()
+		types = []
 		for assignment in assignments:
 			object_sid = assignment.get("object_sid") or ""
 			if not object_sid.startswith("IT"):
 				continue  # supporting documents (RD...) and addresses carry no type
 			try:
-				end_user = self._get(TRUST_HUB_END_USER.format(sid=object_sid))
+				types.append(self._get(TRUST_HUB_END_USER.format(sid=object_sid)).get("type") or "")
 			except _ReadFailed:
 				continue
-			types.append(end_user.get("type") or "")
-			attributes = end_user.get("attributes") or {}
-			if isinstance(attributes, str):
-				try:
-					attributes = json.loads(attributes)
-				except ValueError:
-					attributes = {}
-			identity = identity or (attributes.get("business_identity") or "")
-		return tuple(t for t in types if t), identity
+		return tuple(t for t in types if t)
 
 	def _known_content_sids(self) -> set:
 		return (

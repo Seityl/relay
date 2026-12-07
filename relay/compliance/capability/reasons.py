@@ -18,12 +18,10 @@ REASONS = {
 	"draft. An administrator must submit it in Twilio Trust Hub. Messages will not be sent.",
 	"profile.rejected": "Twilio rejected this account's identity profile. An administrator must fix and "
 	"resubmit it in Twilio Trust Hub. Messages will not be sent.",
-	"profile.approved.individual": "This messaging account is registered to an individual. WhatsApp is "
-	"available. SMS is limited to international one-way messages, with no sender name and no US "
-	"delivery. Toll-free, short codes, sender names and onboarding other pharmacies need a business "
-	"profile.",
-	"profile.converting": "Upgrade to business profile in review. Current features keep working; "
-	"business-only features unlock after approval.",
+	"profile.approved.individual": "Twilio identity profile approved (individual). WhatsApp is available.",
+	"profile.approved.business": "Twilio identity profile approved (business).",
+	"profile.approved.unknown": "Twilio identity profile approved (type not determined).",
+	"profile.converting": "Upgrade to business profile in review. WhatsApp keeps working meanwhile.",
 	"credentials": "Twilio refused the account's credentials (20003) although its identity profile is "
 	"approved: check the Auth Token, the Account SID, the region and the subaccount.",
 	"wa.sender.not_online": "The WhatsApp number is not online ({status}), so nothing can be sent from it.",
@@ -47,12 +45,5 @@ REASONS = {
 	"service_tier.exhausted": "This number used its {limit} free WhatsApp replies this month and no "
 	"payment method is on file with Meta, so replies would not be delivered.",
 	"quality.throttled": "WhatsApp is rate-limiting this number for spam or low quality; try again later.",
-	"sms.unavailable.us": "SMS to US numbers is not available on this account.",
-	"sms.dm.oneway": "Patients can't reply by SMS in Dominica; use WhatsApp for replies and photos.",
-	"sms.no_alpha": "Sender names require a business profile.",
-	"sms.dest.landline": "This number is a landline and can't receive SMS.",
-	"sms.optout": "Patient opted out of SMS (replied STOP).",
-	"content.rejected.rx_promo": "Promotional messages about prescription drugs are not allowed; only "
-	"transactional ones (pickup, refill reminder, receipt) may be sent.",
-	"sms.not_offered": "Relay has no SMS channel; SMS is not offered.",
+	"channel.disabled": "This channel is not enabled.",
 }

@@ -236,13 +236,6 @@ class TestErrorCodes(unittest.TestCase):
 		131050: c.CONSENT,
 		131049: c.CONSENT,
 		131048: c.QUALITY,
-		30034: c.SMS_REGISTRATION,
-		30023: c.SMS_REGISTRATION,
-		30032: c.SMS_REGISTRATION,
-		30941: c.CONTENT_POLICY,
-		30565: c.CONTENT_POLICY,
-		21614: c.DESTINATION,
-		21408: c.DESTINATION,
 	}
 
 	def test_every_mapped_code_reveals_its_dimension(self):
@@ -256,12 +249,15 @@ class TestErrorCodes(unittest.TestCase):
 
 	def test_an_unmapped_code_reveals_nothing(self):
 		self.assertIsNone(c.observation_for_error(30007, NOW))
+		# SMS codes are out of scope (WhatsApp only, operator ruling 2026-12-07).
+		for sms in (30034, 30023, 30032, 21614, 21408, 30941, 30565):
+			self.assertIsNone(c.observation_for_error(sms, NOW), sms)
 		self.assertIsNone(c.observation_for_error("not-a-code", NOW))
 
 	def test_20003_is_credentials_when_the_profile_is_approved(self):
 		approved = c.Observation(
 			c.IDENTITY,
-			c.WARNING,
+			c.OK,
 			provider_value="twilio-approved/individual",
 			facts={"profile_status": "twilio-approved"},
 		)
@@ -307,29 +303,26 @@ class TestIdentity(unittest.TestCase):
 			self.assertTrue(observation.detail.startswith(c.REASONS[key]), status)
 			self.assertEqual(observation.facts["profile_status"], status)
 
-	def test_approved_individual_warns_with_the_banner(self):
+	def test_approved_individual_is_ok_and_shows_its_type(self):
 		observation = c.identity_observation([profile("twilio-approved", INDIVIDUAL_POLICY)])
-		self.assertEqual((observation.status, observation.profile_type), (c.WARNING, c.PROFILE_INDIVIDUAL))
+		self.assertEqual((observation.status, observation.profile_type), (c.OK, c.PROFILE_INDIVIDUAL))
 		self.assertEqual(observation.detail, c.REASONS["profile.approved.individual"])
 		self.assertEqual(observation.facts["policy_friendly_name"], INDIVIDUAL_POLICY)
+		self.assertEqual(observation.facts["policy_sid"], "RNprimary")
 		self.assertFalse(observation.facts["converting"])
 
-	def test_business_type_comes_from_the_business_end_user(self):
+	def test_business_type_comes_from_the_policy_or_the_business_end_user(self):
 		end_user = ("customer_profile_business_information", "authorized_representative_1")
-		direct = profile(
-			"twilio-approved", BUSINESS_POLICY, end_user_types=end_user, business_identity="direct_customer"
-		)
-		isv = profile(
-			"twilio-approved",
-			BUSINESS_POLICY,
-			end_user_types=end_user,
-			business_identity="isv_reseller_or_partner",
-		)
-		vague = profile("twilio-approved", BUSINESS_POLICY, end_user_types=end_user)
-		self.assertEqual(c.identity_observation([direct]).profile_type, c.PROFILE_BUSINESS_DIRECT)
-		self.assertEqual(c.identity_observation([direct]).status, c.OK)
-		self.assertEqual(c.identity_observation([isv]).profile_type, c.PROFILE_BUSINESS_ISV)
+		by_name = profile("twilio-approved", BUSINESS_POLICY)
+		by_end_user = profile("twilio-approved", "Primary Customer Profile", end_user_types=end_user)
+		vague = profile("twilio-approved", "Primary Customer Profile")
+		for business in (by_name, by_end_user):
+			observation = c.identity_observation([business])
+			self.assertEqual((observation.status, observation.profile_type), (c.OK, c.PROFILE_BUSINESS))
+			self.assertEqual(observation.detail, c.REASONS["profile.approved.business"])
+		self.assertEqual(c.identity_observation([by_end_user]).facts["end_user_types"], list(end_user))
 		self.assertEqual(c.identity_observation([vague]).profile_type, c.PROFILE_UNKNOWN)
+		self.assertEqual(c.identity_observation([vague]).status, c.OK)
 
 	def test_converting_individual_keeps_sending_and_is_flagged(self):
 		profiles = [
@@ -337,13 +330,15 @@ class TestIdentity(unittest.TestCase):
 			profile("in-review", BUSINESS_POLICY, sid="BU2", policy_sid="RNbiz"),
 		]
 		observation = c.identity_observation(profiles)
-		self.assertEqual((observation.status, observation.profile_type), (c.WARNING, c.PROFILE_INDIVIDUAL))
+		self.assertEqual((observation.status, observation.profile_type), (c.OK, c.PROFILE_INDIVIDUAL))
 		self.assertTrue(observation.facts["converting"])
 		self.assertEqual(observation.detail, c.REASONS["profile.converting"])
 		self.assertEqual(observation.facts["profile_sid"], "BU1")
+		snapshot = snap(observations=[observation], profile_type=c.PROFILE_INDIVIDUAL)
+		self.assertTrue(decide(snapshot, contact(), "reply").allowed)
 
 	def test_published_non_primary_policies_are_never_the_primary(self):
-		secondary = profile("twilio-approved", "", policy_sid="RNdfbf3fae0e1107f8aded0e7cead80bf5")
+		secondary = profile("twilio-approved", "Secondary Customer Profile", policy_sid="RNsecondary")
 		pending = profile("pending-review", INDIVIDUAL_POLICY, sid="BU9")
 		observation = c.identity_observation([secondary, pending])
 		self.assertEqual(observation.status, c.BLOCKED)
@@ -360,56 +355,20 @@ class TestIdentity(unittest.TestCase):
 		)
 
 
-class TestProfileCapabilityTable(unittest.TestCase):
-	def test_the_table_says_what_the_research_says(self):
-		expect = {
-			(c.PROFILE_INDIVIDUAL, c.WHATSAPP_SEND): c.ALLOWED,
-			(c.PROFILE_BUSINESS_DIRECT, c.WHATSAPP_SEND): c.ALLOWED,
-			(c.PROFILE_INDIVIDUAL, c.ISV_ONBOARDING): c.DENIED,
-			(c.PROFILE_BUSINESS_DIRECT, c.ISV_ONBOARDING): c.DENIED,
-			(c.PROFILE_BUSINESS_ISV, c.ISV_ONBOARDING): c.ALLOWED,
-			(c.PROFILE_INDIVIDUAL, c.SMS_ALPHANUMERIC): c.DENIED,
-			(c.PROFILE_BUSINESS_DIRECT, c.SMS_ALPHANUMERIC): c.ALLOWED,
-			(c.PROFILE_INDIVIDUAL, c.US_10DLC): c.LIMITED,
-			(c.PROFILE_BUSINESS_ISV, c.US_10DLC): c.ALLOWED,
-			(c.PROFILE_INDIVIDUAL, c.US_TOLL_FREE): c.DENIED,
-			(c.PROFILE_INDIVIDUAL, c.SHORT_CODE): c.DENIED,
-			(c.PROFILE_BUSINESS_DIRECT, c.SHORT_CODE): c.ALLOWED,
-			(c.PROFILE_INDIVIDUAL, c.INTERNATIONAL_SMS): c.ALLOWED,
-		}
-		for (profile_type, capability), level in expect.items():
-			self.assertEqual(
-				c.capability_for(profile_type, capability).level, level, (profile_type, capability)
-			)
+class TestChannelGate(unittest.TestCase):
+	"""WhatsApp only (operator ruling 2026-12-07): a disabled channel refuses."""
 
-	def test_every_non_allowed_rule_has_a_reason_and_a_source(self):
-		for key, rule in c.PROFILE_CAPABILITIES.items():
-			self.assertTrue(rule.source, key)
-			if rule.level != c.ALLOWED:
-				self.assertTrue(rule.reason, key)
+	def test_a_disabled_channel_refuses_every_kind_first(self):
+		for provider in (c.TWILIO, "Email", "Meta Cloud API"):
+			for kind in KINDS:
+				with self.subTest(provider=provider, kind=kind):
+					decision = decide(snap(provider, channel_enabled=False), contact(blocked=True), kind)
+					self.assertFalse(decision.allowed)
+					self.assertEqual(decision.reason, "This channel is not enabled.")
+					self.assertEqual(decision.dimension, c.CHANNEL)
 
-	def test_an_unknown_type_is_unknown_not_allowed(self):
-		self.assertEqual(c.capability_for(c.PROFILE_UNKNOWN, c.WHATSAPP_SEND).level, "unknown")
-		self.assertEqual(len(c.capability_table(c.PROFILE_INDIVIDUAL)), len(c.CAPABILITIES))
-
-	def test_a_denial_in_the_table_refuses_whatsapp_as_data(self):
-		key = ("individual", c.WHATSAPP_SEND)
-		original = c.PROFILE_CAPABILITIES[key]
-		try:
-			c.PROFILE_CAPABILITIES[key] = c.CapabilityRule(c.DENIED, "not on this profile", "src")
-			decision = decide(snap(profile_type="individual"), contact(), "template:UTILITY")
-			self.assertEqual(
-				(decision.allowed, decision.dimension, decision.reason),
-				(False, c.IDENTITY, "not on this profile"),
-			)
-		finally:
-			c.PROFILE_CAPABILITIES[key] = original
-
-	def test_dominica_destination_facts(self):
-		facts = c.destination_for("+17675551234")
-		self.assertFalse(facts["sms_two_way"])
-		self.assertEqual(facts["landline_error"], 21614)
-		self.assertIsNone(c.destination_for("15551234567"))
+	def test_an_enabled_channel_is_not_refused_for_it(self):
+		self.assertTrue(decide(snap(channel_enabled=True), contact(), "reply").allowed)
 
 
 #: twilio_messaging_v2.json, GET /v2/Channels/Senders response example

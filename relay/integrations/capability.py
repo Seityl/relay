@@ -284,7 +284,7 @@ def capability_report(account: str) -> list:
 
 
 def capability_summary(account: str) -> dict:
-	"""Report + the per-type capability table + destination facts, for a UI."""
+	"""The report plus the identity profile's type (display only), for a UI."""
 	report = capability_report(account)
 	identity = next((r for r in report if r["dimension"] == rules.IDENTITY), {})
 	profile_type = identity.get("profile_type") or rules.PROFILE_UNKNOWN
@@ -292,9 +292,7 @@ def capability_summary(account: str) -> dict:
 		"account": account,
 		"capabilities": report,
 		"profile_type": profile_type,
-		"profile_capabilities": rules.capability_table(profile_type),
-		"destinations": rules.DESTINATIONS,
-		"sms": rules.REASONS["sms.not_offered"],
+		"converting": bool(identity.get("converting")),
 	}
 
 

@@ -49,6 +49,13 @@ def provider_of(account: str) -> str:
 	return (frappe.db.get_value("Relay Channel", channel, "provider") if channel else "") or ""
 
 
+def channel_enabled(account: str) -> bool:
+	"""The account's Relay Channel is enabled. Relay is WhatsApp-only for now
+	(operator ruling 2026-12-07): Email and Meta Cloud API ship disabled."""
+	channel = frappe.db.get_value("Relay Account", account, "channel")
+	return bool(channel and frappe.db.get_value("Relay Channel", channel, "enabled"))
+
+
 def load_observations(account: str) -> dict:
 	"""dimension -> Observation from the account's Relay Account Capability rows."""
 	found = {}
@@ -153,6 +160,7 @@ def build_snapshot(account: str, now=None) -> rules.Snapshot:
 		billing_method_on_file=bool(flags.billing_method_on_file),
 		require_recorded_opt_in=bool(flags.require_recorded_opt_in),
 		profile_type=(identity.profile_type if identity else "") or "",
+		channel_enabled=channel_enabled(account),
 	)
 
 

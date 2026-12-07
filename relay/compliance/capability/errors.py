@@ -11,16 +11,13 @@ from relay.compliance.capability.reasons import REASONS
 from relay.compliance.capability.vocabulary import (
 	BLOCKED,
 	CONSENT,
-	CONTENT_POLICY,
 	CREDENTIALS,
-	DESTINATION,
 	IDENTITY,
 	MESSAGING_LIMIT,
 	META,
 	QUALITY,
 	SENDER,
 	SESSION_WINDOW,
-	SMS_REGISTRATION,
 	SOURCE_REFUSAL,
 	TEMPLATE,
 	TWILIO,
@@ -147,43 +144,6 @@ ERROR_MEANINGS = {
 		ttl=timedelta(hours=1),
 	),
 }
-
-_ERRORS_DOC = "https://www.twilio.com/docs/api/errors/"
-#: SMS and content codes (twilio-profile-types.md §(a)). Relay sends no SMS
-#: yet; each still records its dimension so a future SMS adapter and the UI
-#: see it. Reasons are user-facing copy.
-ERROR_MEANINGS.update(
-	{
-		# 30034: message from an unregistered US A2P 10DLC number. CONFIRMED.
-		30034: ErrorMeaning(
-			SMS_REGISTRATION,
-			BLOCKED,
-			"SMS to US numbers is not available on this account (30034: unregistered 10DLC number).",
-		),
-		# 30023: US A2P 10DLC daily cap reached (T-Mobile). CONFIRMED.
-		30023: ErrorMeaning(
-			SMS_REGISTRATION,
-			WARNING,
-			"The daily US SMS limit for this number is reached (30023); try again tomorrow.",
-			ttl=timedelta(hours=24),
-		),
-		# 30032: toll-free number not verified. CONFIRMED.
-		30032: ErrorMeaning(
-			SMS_REGISTRATION, BLOCKED, "SMS from an unverified toll-free number is blocked (30032)."
-		),
-		# 30941 / 30565: Rx-drug promotional content. CONFIRMED.
-		30941: ErrorMeaning(CONTENT_POLICY, WARNING, "REASON:content.rejected.rx_promo", scope="template"),
-		30565: ErrorMeaning(CONTENT_POLICY, WARNING, "REASON:content.rejected.rx_promo", scope="template"),
-		# 21614: 'To' is not a mobile number (a landline). CONFIRMED (DM guideline page).
-		21614: ErrorMeaning(DESTINATION, WARNING, "REASON:sms.dest.landline", scope="contact"),
-		# 21408: geo permission for the destination is not enabled. CONFIRMED.
-		21408: ErrorMeaning(
-			DESTINATION,
-			BLOCKED,
-			"Sending to this country is not enabled on the Twilio account (21408: geo permissions).",
-		),
-	}
-)
 
 #: Codes that hold marketing for one contact, and those that stop it for good.
 MARKETING_HOLD_CODES = frozenset({131049, 63049})

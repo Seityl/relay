@@ -7,10 +7,10 @@ from datetime import datetime
 
 from relay.compliance.capability.errors import PREEMPTED
 from relay.compliance.capability.media import check_media
-from relay.compliance.capability.profiles import DENIED, PROFILE_CAPABILITIES, WHATSAPP_SEND
 from relay.compliance.capability.reasons import REASONS
 from relay.compliance.capability.vocabulary import (
 	BLOCKED,
+	CHANNEL,
 	CONSENT,
 	CREDENTIALS,
 	IDENTITY,
@@ -47,19 +47,6 @@ def effective(observation: Observation | None, now: datetime) -> Observation | N
 	return observation
 
 
-def _profile_denial(snapshot: Snapshot) -> Decision | None:
-	"""PROFILE_CAPABILITIES says this profile type may not send WhatsApp at all.
-
-	Today the table allows WhatsApp for every known type (UNCONFIRMED that
-	the type matters), so this refuses nothing; it is the seam where a
-	confirmed restriction lands as data. An unknown type is not refused.
-	"""
-	rule = PROFILE_CAPABILITIES.get((snapshot.profile_type, WHATSAPP_SEND))
-	if rule is not None and rule.level == DENIED:
-		return _refuse(snapshot, IDENTITY, rule.reason)
-	return None
-
-
 def _refuse(snapshot: Snapshot, dimension: str, reason: str, code: str = "") -> Decision:
 	return Decision(False, reason, code or PREEMPTED.get((snapshot.provider, dimension), ""), dimension)
 
@@ -81,6 +68,9 @@ def decide(
 	"""
 	base, category = parse_kind(kind)
 
+	if not snapshot.channel_enabled:
+		return _refuse(snapshot, CHANNEL, REASONS["channel.disabled"])
+
 	if contact.blocked:
 		return _refuse(snapshot, CONSENT, REASONS["consent.optout"])
 
@@ -93,9 +83,6 @@ def decide(
 			return _refuse(snapshot, dimension, observation.detail, observation.code)
 
 	if base in (KIND_REPLY, KIND_MEDIA):
-		denied = _profile_denial(snapshot)
-		if denied:
-			return denied
 		if contact.window_open is False:
 			return _refuse(
 				snapshot,
@@ -134,10 +121,6 @@ def decide(
 		# The provider's category is the truth: Meta re-categorises
 		# (template-categorization, 2025-04-09).
 		category = (template.category or category).upper()
-
-	denied = _profile_denial(snapshot)
-	if denied:
-		return denied
 
 	if category == "MARKETING":
 		if contact.marketing_opt_out:
