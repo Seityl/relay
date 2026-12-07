@@ -319,6 +319,43 @@ class TestInboundReplies(_Base):
 			{"type": "list_reply", "id": "opt-b", "title": "Option B", "replied_to": "SM" + "2" * 32},
 		)
 
+	def test_a_live_list_reply_shows_the_title_not_the_id(self):
+		"""The params of the live list reply on rxflow-dev, 2026-12-07 (relay#58).
+
+		Twilio's `Body` carried the item id, so the inbox showed `check-a`
+		(Name Tag Rule): the body is the human title; the id lives only in
+		interactive_payload.
+		"""
+		replied_to = "MM" + "3" * 32
+		message = self.persist(
+			self.webhook(
+				Body="check-a",
+				ListId="check-a",
+				ListTitle="Option A",
+				ListDescription="First test choice",
+				MessageType="interactive",
+				OriginalRepliedMessageSid=replied_to,
+				OriginalRepliedMessageSender=f"whatsapp:+{SENDER}",
+			)
+		)
+		self.assertEqual((message.message_type, message.content_type), ("Interactive", "interactive"))
+		self.assertEqual(message.message_body, "Option A")
+		self.assertEqual(
+			json.loads(message.interactive_payload),
+			{
+				"type": "list_reply",
+				"id": "check-a",
+				"title": "Option A",
+				"description": "First test choice",
+				"replied_to": replied_to,
+			},
+		)
+
+	def test_a_reply_without_a_title_falls_back_to_body(self):
+		message = self.persist(self.webhook(Body="Yes", ButtonPayload="yes"))
+		self.assertEqual(message.message_body, "Yes")
+		self.assertEqual(json.loads(message.interactive_payload)["title"], "Yes")
+
 	def test_a_quick_reply_lands_with_its_payload(self):
 		message = self.persist(self.webhook(Body="Yes", ButtonPayload="yes", ButtonText="Yes"))
 		self.assertEqual(
