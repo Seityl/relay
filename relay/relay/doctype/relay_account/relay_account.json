@@ -21,6 +21,7 @@
   "access_token",
   "app_secret",
   "credentials",
+  "inbound_webhook_url",
   "default_sender_address",
   "api_url",
   "api_version",
@@ -115,6 +116,14 @@
    "label": "Credentials"
   },
   {
+   "description": "Paste this into the Twilio WhatsApp sender's webhook URL. Built by relay, already encoded; do not type it by hand.",
+   "fieldname": "inbound_webhook_url",
+   "fieldtype": "Data",
+   "is_virtual": 1,
+   "label": "Inbound Webhook URL",
+   "read_only": 1
+  },
+  {
    "description": "Email from-address for this account",
    "fieldname": "default_sender_address",
    "fieldtype": "Data",
@@ -189,7 +198,7 @@
    "link_fieldname": "account"
   }
  ],
- "modified": "2026-12-07 12:00:00.000000",
+ "modified": "2026-12-07 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Relay",
  "name": "Relay Account",

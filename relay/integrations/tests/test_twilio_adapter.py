@@ -16,10 +16,12 @@ import hmac
 import json
 import pathlib
 import unittest
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import frappe
 import requests
+
 from relay.integrations.base_adapter import PermanentRejection
 from relay.integrations.twilio_adapter import STATUS_MAP, TwilioAdapter
 
@@ -288,7 +290,9 @@ class TestTwilioAdapter(unittest.TestCase):
 			{"MessageSid": "SM-unknown-status", "MessageStatus": "something-new"}
 		)
 		self.assertIsNone(event, "an unmappable status was parsed into an event")
-		named = [c for c in self.log_error.call_args_list if "something-new" in str(c.kwargs.get("title", ""))]
+		named = [
+			c for c in self.log_error.call_args_list if "something-new" in str(c.kwargs.get("title", ""))
+		]
 		self.assertTrue(
 			named,
 			f"the skipped status was not named: {self.log_error.call_args_list}",
@@ -301,9 +305,7 @@ class TestTwilioAdapter(unittest.TestCase):
 		rebuilt from the request's own Host header -- so a proxy rewrite
 		presents as a bad Auth Token and nobody is told why. The
 		misconfiguration is named in the Error Log."""
-		self.adapter._signed_url(
-			type("_R", (), {"path": PATH, "query_string": b""})()
-		)
+		self.adapter._signed_url(type("_R", (), {"path": PATH, "query_string": b""})())
 		named = [c for c in self.log_error.call_args_list if "host_name" in str(c.kwargs.get("title", ""))]
 		self.assertTrue(named, f"the unset host_name was not named: {self.log_error.call_args_list}")
 
@@ -311,11 +313,11 @@ class TestTwilioAdapter(unittest.TestCase):
 		"""The control for the config-gap warning: with host_name set (the
 		production configuration), the origin is canonical and nothing logs."""
 		with patch.dict(frappe.local.conf, {"host_name": ORIGIN}):
-			self.adapter._signed_url(
-				type("_R", (), {"path": PATH, "query_string": b""})()
-			)
+			self.adapter._signed_url(type("_R", (), {"path": PATH, "query_string": b""})())
 		named = [c for c in self.log_error.call_args_list if "host_name" in str(c.kwargs.get("title", ""))]
-		self.assertFalse(named, f"host_name is set but the check still warned: {self.log_error.call_args_list}")
+		self.assertFalse(
+			named, f"host_name is set but the check still warned: {self.log_error.call_args_list}"
+		)
 
 	# --- the capability declaration --------------------------------------
 
@@ -361,9 +363,7 @@ class TestTwilioAdapter(unittest.TestCase):
 
 		with patch("frappe.utils.get_url", return_value=ORIGIN):
 			with patch("frappe.request", self._received(params)):
-				self.assertTrue(
-					self.adapter.validate_webhook_signature(b"", self._sign(signed, params))
-				)
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
 
 	def test_a_signature_computed_over_a_different_url_is_rejected(self):
 		"""The URL is part of what is signed, which is the point.
@@ -385,6 +385,90 @@ class TestTwilioAdapter(unittest.TestCase):
 		with patch("frappe.utils.get_url", return_value=ORIGIN):
 			with patch("frappe.request", self._received({"MessageSid": "SM1", "Body": "tampered"})):
 				self.assertFalse(self.adapter.validate_webhook_signature(b"", signature))
+
+	# --- query encoding behind the proxy (#49) ---------------------------
+
+	SPACED = "Seityl Dev WhatsApp"
+
+	def _arriving(self, params, query: bytes):
+		return _Request(
+			url="http://198.51.100.35" + PATH,
+			form=params,
+			headers={"Host": "198.51.100.35", "X-Forwarded-Proto": "http"},
+			path=PATH,
+			query_string=query,
+		)
+
+	def test_a_signature_over_the_percent20_url_validates_when_it_arrives_with_plus(self):
+		"""#49, live on rxflow-dev: the operator configured `%20`, Twilio signed
+		`%20`, and the upstream proxy forwarded `account=Seityl+Dev+WhatsApp`.
+		Rebuilding the URL from the received query produced a different string,
+		so a genuine webhook was refused 401 (Twilio 11200)."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		signed = f"{ORIGIN}{PATH}?account=Seityl%20Dev%20WhatsApp"
+
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			with patch("frappe.request", self._arriving(params, b"account=Seityl+Dev+WhatsApp")):
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
+
+	def test_a_signature_over_the_plus_url_validates_when_it_arrives_with_plus(self):
+		"""The URL relay now hands Twilio (quote_plus) is what the proxy forwards."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		signed = f"{ORIGIN}{PATH}?account=Seityl+Dev+WhatsApp"
+
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			with patch("frappe.request", self._arriving(params, b"account=Seityl+Dev+WhatsApp")):
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
+
+	def test_a_wrong_token_fails_for_every_encoding_variant(self):
+		"""The equivalent encodings widen which URL is hashed, never whether the
+		HMAC with the Auth Token is required."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		for signed_query in ("Seityl%20Dev%20WhatsApp", "Seityl+Dev+WhatsApp"):
+			signed = f"{ORIGIN}{PATH}?account={signed_query}"
+			payload = signed + "".join(f"{k}{params[k]}" for k in sorted(params))
+			forged = base64.b64encode(
+				hmac.new(b"not-the-token", payload.encode(), hashlib.sha1).digest()
+			).decode()
+			for arriving in (b"account=Seityl+Dev+WhatsApp", b"account=Seityl%20Dev%20WhatsApp"):
+				with patch("frappe.utils.get_url", return_value=ORIGIN):
+					with patch("frappe.request", self._arriving(params, arriving)):
+						self.assertFalse(
+							self.adapter.validate_webhook_signature(b"", forged),
+							f"signed {signed_query}, arrived {arriving!r}: a wrong token validated",
+						)
+
+	def test_the_encoding_variants_are_a_small_fixed_set(self):
+		from relay.integrations.twilio_adapter import _signed_url_variants
+
+		self.assertEqual(
+			_signed_url_variants("https://x/p?account=A+B"),
+			["https://x/p?account=A+B", "https://x/p?account=A%20B"],
+		)
+		self.assertEqual(
+			_signed_url_variants("https://x/p?account=A%20B"),
+			["https://x/p?account=A%20B", "https://x/p?account=A+B"],
+		)
+		self.assertEqual(_signed_url_variants("https://x/p"), ["https://x/p"])
+
+	def test_the_callback_url_encodes_spaces_in_the_account_name(self):
+		"""Unencoded, `?account=Seityl Dev WhatsApp` is not a valid URL: the
+		inbound twin was Twilio 11321 "Misconfigured webhook"."""
+		account = _Account()
+		account.name = self.SPACED
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			url = TwilioAdapter(account)._callback_url()
+		self.assertEqual(url, f"{ORIGIN}{PATH}?account=Seityl+Dev+WhatsApp")
+		self.assertNotIn(" ", url)
+
+	def test_the_webhook_url_helper_is_the_callback_url(self):
+		from relay.integrations.twilio_adapter import webhook_url
+
+		account = _Account()
+		account.name = "A&B=C D"
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			self.assertEqual(webhook_url(account.name), TwilioAdapter(account)._callback_url())
+			self.assertEqual(webhook_url(account.name), f"{ORIGIN}{PATH}?account=A%26B%3DC+D")
 
 	def test_the_webhook_answer_carries_no_message(self):
 		"""Twilio reads the webhook response as TwiML and acts on it.
@@ -508,7 +592,7 @@ class TestTwilioSendRefusals(unittest.TestCase):
 	"""
 
 	#: https://www.twilio.com/docs/api/errors/{code}
-	DOCUMENTED_PERMANENT = {
+	DOCUMENTED_PERMANENT: ClassVar[dict] = {
 		20003: "Permission Denied (credentials, or the Primary Compliance Profile gate)",
 		21211: "Invalid 'To' Phone Number (not E.164)",
 		63016: "Outside messaging window; use a Message Template instead",
@@ -558,7 +642,10 @@ class TestTwilioSendRefusals(unittest.TestCase):
 		with (
 			patch.object(TwilioAdapter, "_resolve_recipient", return_value="whatsapp:+15550001111"),
 			patch.object(TwilioAdapter, "_callback_url", return_value="https://relay.example/cb"),
-			patch("relay.integrations.twilio_adapter.requests.post", side_effect=requests.ConnectionError("down")),
+			patch(
+				"relay.integrations.twilio_adapter.requests.post",
+				side_effect=requests.ConnectionError("down"),
+			),
 			patch("frappe.log_error"),
 		):
 			with self.assertRaises(frappe.ValidationError) as raised:

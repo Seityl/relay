@@ -117,9 +117,12 @@ class TestTemplateStatusVocabulary(unittest.TestCase):
 
 	def test_only_an_approval_makes_a_template_approved(self):
 		"""rxflow sends a template only when it reads exactly "Approved"."""
-		self.assertEqual({k for k, v in twilio_adapter.TEMPLATE_STATUS_MAP.items() if v == "Approved"}, {"approved"})
 		self.assertEqual(
-			{k for k, v in meta_cloud_api.TEMPLATE_STATUS_MAP.items() if v == "Approved"}, {"APPROVED", "REINSTATED"}
+			{k for k, v in twilio_adapter.TEMPLATE_STATUS_MAP.items() if v == "Approved"}, {"approved"}
+		)
+		self.assertEqual(
+			{k for k, v in meta_cloud_api.TEMPLATE_STATUS_MAP.items() if v == "Approved"},
+			{"APPROVED", "REINSTATED"},
 		)
 
 	def test_a_disabled_template_is_not_called_rejected_or_paused(self):
@@ -133,10 +136,14 @@ class TestTwilioAsksForTemplateStatus(unittest.TestCase):
 		self.adapter = twilio_adapter.TwilioAdapter(_Account())
 
 	def test_twilio_reads_a_templates_status_from_its_approval_request(self):
-		with patch.object(twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "approved"))) as get:
+		with patch.object(
+			twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "approved"))
+		) as get:
 			event = self.adapter.fetch_template_status(_Template())
 
-		self.assertEqual(get.call_args.args[0], f"https://content.twilio.com/v1/Content/{SID_A}/ApprovalRequests")
+		self.assertEqual(
+			get.call_args.args[0], f"https://content.twilio.com/v1/Content/{SID_A}/ApprovalRequests"
+		)
 		self.assertEqual(get.call_args.kwargs["auth"], ("AC" + "0" * 32, "test-auth-token"))
 		self.assertEqual(event.provider_template_id, SID_A)
 		self.assertEqual(event.status, "Approved")
@@ -144,13 +151,17 @@ class TestTwilioAsksForTemplateStatus(unittest.TestCase):
 
 	def test_twilio_is_understood_whichever_case_it_spells_a_status_in(self):
 		# The API answers in lower case; Twilio's own docs table capitalises.
-		with patch.object(twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "Approved"))):
+		with patch.object(
+			twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "Approved"))
+		):
 			event = self.adapter.fetch_template_status(_Template())
 
 		self.assertEqual(event.status, "Approved")
 
 	def test_a_twilio_status_relay_does_not_know_is_refused_naming_the_template(self):
-		with patch.object(twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "under_review"))):
+		with patch.object(
+			twilio_adapter.requests, "get", return_value=_Response(200, _approval(SID_A, "under_review"))
+		):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				self.adapter.fetch_template_status(_Template())
 
@@ -190,7 +201,7 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 				"credentials": json.dumps({"account_sid": "AC" + "0" * 32}),
 			}
 		)
-		twilio.access_token = "test-auth-token"
+		twilio.access_token = "0" * 32  # the shape Twilio issues (#49)
 		cls.twilio_account = twilio.insert(ignore_permissions=True)
 
 		frappe.get_doc(
@@ -286,9 +297,16 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 		approved = self._template(TWILIO_CHANNEL, "Pending", SID_A)
 		waiting = self._template(TWILIO_CHANNEL, "Pending", SID_B)
 		for template in (approved, waiting):
-			frappe.db.set_value("Relay Template", template.name, "modified", "2026-01-01 00:00:00", update_modified=False)
+			frappe.db.set_value(
+				"Relay Template", template.name, "modified", "2026-01-01 00:00:00", update_modified=False
+			)
 
-		self._poll({SID_A: _Response(200, _approval(SID_A, "approved")), SID_B: _Response(200, _approval(SID_B, "pending"))})
+		self._poll(
+			{
+				SID_A: _Response(200, _approval(SID_A, "approved")),
+				SID_B: _Response(200, _approval(SID_B, "pending")),
+			}
+		)
 
 		self.assertEqual(self._status(approved), "Approved")
 		self.assertEqual(self._status(waiting), "Pending")
@@ -302,14 +320,19 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 		)
 		# Nothing changed, so nothing is saved: every template would
 		# otherwise look modified every hour.
-		self.assertEqual(str(frappe.db.get_value("Relay Template", waiting.name, "modified")), "2026-01-01 00:00:00")
+		self.assertEqual(
+			str(frappe.db.get_value("Relay Template", waiting.name, "modified")), "2026-01-01 00:00:00"
+		)
 
 	def test_one_templates_failure_does_not_stop_the_next_and_names_it(self):
 		missing = self._template(TWILIO_CHANNEL, "Pending", SID_A)
 		approved = self._template(TWILIO_CHANNEL, "Pending", SID_B)
 
 		_, log_error = self._poll(
-			{SID_A: _Response(404, {"code": 20404, "message": "not found"}), SID_B: _Response(200, _approval(SID_B, "approved"))}
+			{
+				SID_A: _Response(404, {"code": 20404, "message": "not found"}),
+				SID_B: _Response(200, _approval(SID_B, "approved")),
+			}
 		)
 
 		self.assertEqual(self._status(missing), "Pending")
@@ -440,7 +463,11 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 		self.assertFalse(
 			frappe.db.exists(
 				"Comment",
-				{"reference_doctype": "Relay Template", "reference_name": broken.name, "content": "partial write"},
+				{
+					"reference_doctype": "Relay Template",
+					"reference_name": broken.name,
+					"content": "partial write",
+				},
 			),
 			f"{broken.name} failed but kept a write it made before failing",
 		)

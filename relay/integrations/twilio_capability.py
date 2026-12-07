@@ -13,6 +13,8 @@ import frappe
 import requests
 
 from relay.compliance import capability as rules
+from relay.compliance.capability.credentials import ACCEPTED as CREDENTIALS_ACCEPTED
+from relay.compliance.capability.credentials import twilio_credential_problems
 from relay.integrations.twilio_adapter import _error_body
 
 #: Read-only endpoints for the capability model (#46). Shapes are Twilio's own
@@ -42,28 +44,49 @@ class TwilioCapabilityReader:
 	def read(self) -> list:
 		"""Every capability observation Twilio's read APIs give for this account."""
 		try:
-			self.adapter._auth()
+			sid, token = self.adapter._auth()
 			sender_id = self.adapter._sender()
 		except frappe.ValidationError as e:
 			return [rules.Observation(rules.IDENTITY, rules.UNKNOWN, f"Account is not configured: {e}")]
 
+		# #49: a malformed SID or token never reaches `requests` -- the
+		# placeholder `AC…` raised UnicodeEncodeError in the Basic auth header
+		# and crashed the refresh. It is a credentials failure, with the reason.
+		problems = twilio_credential_problems(str(sid), token)
+		if problems:
+			return [rules.Observation(rules.CREDENTIALS, rules.BLOCKED, " ".join(problems))]
+
 		found = []
+		answered = refused = False
 		try:
 			found.append(rules.identity_observation(self._trust_hub_profiles()))
+			answered = True
 		except _ReadFailed as e:
+			refused = refused or e.is_auth_refusal
 			found += e.observations(rules.IDENTITY)
 
 		try:
 			senders = self._get_all(SENDERS_V2, "senders", {"Channel": "whatsapp"})
 			found += rules.twilio_sender_observations(senders, sender_id)
+			answered = True
 		except _ReadFailed as e:
+			refused = refused or e.is_auth_refusal
 			found += e.observations(rules.SENDER)
 
 		try:
 			contents = self._get_all(CONTENT_AND_APPROVALS, "contents")
 			found.append(rules.twilio_template_observation(contents, self._known_content_sids() or None))
+			answered = True
 		except _ReadFailed as e:
+			refused = refused or e.is_auth_refusal
 			found += e.observations(rules.TEMPLATE)
+
+		if answered and not refused:
+			# #49: only a 20003 ever wrote this row, so after a clean poll it
+			# read "Never observed". Twilio answering an authenticated read is
+			# the observation that the credentials work. Not claimed when any
+			# read was refused 20003: that refusal decides the row instead.
+			found.append(rules.Observation(rules.CREDENTIALS, rules.OK, CREDENTIALS_ACCEPTED))
 
 		found.append(rules.documented_throughput(rules.TWILIO))
 		found.append(rules.documented_media(rules.TWILIO))
@@ -181,6 +204,11 @@ class _ReadFailed(Exception):
 	def __init__(self, message: str, code=None):
 		super().__init__(message)
 		self.code = code
+
+	@property
+	def is_auth_refusal(self) -> bool:
+		"""Twilio refused the credentials (20003), so they are not proven good."""
+		return str(self.code or "") == "20003"
 
 	def observations(self, dimension: str) -> list:
 		"""Unknown for what was being read, plus what the code itself reveals (20003)."""
