@@ -105,6 +105,9 @@ class TemplateStatusEvent:
 	status: str = ""  # a Relay Template status, mapped by the adapter; "" = leave it as it is
 	provider_status: str = ""  # what the provider said, for the record
 	raw_payload: dict = field(default_factory=dict)
+	#: The category the provider holds the template under (UTILITY/MARKETING/
+	#: AUTHENTICATION); "" = not reported. WhatsApp may recategorise (#47).
+	category: str = ""
 
 
 @dataclass
