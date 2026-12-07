@@ -72,5 +72,42 @@ class TestRuleMatching(unittest.TestCase):
 		self.assertTrue(_rule_matches(rule, message, None, None, "Refill"))
 
 
+class TestConsentEventFor(unittest.TestCase):
+	"""The pure opt-out / opt-in predicate (#50): the intent engine's own
+	keyword detection, no second keyword list."""
+
+	def test_stop_and_start(self):
+		from relay.intent.keywords import OPT_IN, OPT_OUT, consent_event_for
+
+		self.assertEqual(consent_event_for("STOP"), OPT_OUT)
+		self.assertEqual(consent_event_for("please unsubscribe me"), OPT_OUT)
+		self.assertEqual(consent_event_for("START"), OPT_IN)
+		self.assertEqual(consent_event_for("hello"), "")
+		self.assertEqual(consent_event_for(""), "")
+
+	def test_an_ordinary_sentence_with_stop_is_an_opt_out(self):
+		"""PIN of the existing semantics: substring keyword scores, ties to
+		Stop. Stop 1 / Refill 1 here, so this is an opt-out."""
+		from relay.intent.keywords import OPT_OUT, consent_event_for, detect_intent
+
+		self.assertEqual(detect_intent("don't stop my refill"), "Stop")
+		self.assertEqual(consent_event_for("don't stop my refill"), OPT_OUT)
+
+	def test_the_predicate_module_is_pure(self):
+		import ast
+		import inspect
+
+		from relay.intent import keywords
+
+		tree = ast.parse(inspect.getsource(keywords))
+		imported = {
+			alias.name.split(".")[0]
+			for node in ast.walk(tree)
+			if isinstance(node, ast.Import | ast.ImportFrom)
+			for alias in (node.names if isinstance(node, ast.Import) else [ast.alias(node.module or "")])
+		}
+		self.assertNotIn("frappe", imported)
+
+
 if __name__ == "__main__":
 	unittest.main()
