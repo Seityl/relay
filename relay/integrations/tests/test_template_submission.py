@@ -33,8 +33,11 @@ APPROVED_BODIES = {
 	"payment_request": "Hi {{1}}, prescription {{2}} is ready for payment. Please use the button below to pay securely.",
 	"delivery_update": "Hi {{1}}, an update on prescription {{2}}: {{3}}. Reply to this message if you have any questions.",
 	"prescription_not_filled": "Hi {{1}}, we were unable to fill prescription {{2}}. Please contact the pharmacy and we will help you with the next steps.",
-	"prescription_ready": "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}.",
+	"prescription_ready": "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}. Reply to this message if you have any questions.",
 }  # fmt: skip
+
+#: T6 as first worded; refused because it ends on a variable (operator re-ruled it).
+OLD_T6_BODY = "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}."
 
 
 class _Response:
@@ -433,13 +436,77 @@ class TestTheSixApprovedTemplates(_Base):
 		seed.create_approved_drafts(channel=CHANNEL)
 		found = {name: template_submission.problems_for(f"{name}-en") for name in APPROVED_BODIES}
 
-		for name in ("prescription_receipt", "refill_reminder", "delivery_update", "prescription_not_filled"):
+		for name in (
+			"prescription_receipt",
+			"refill_reminder",
+			"delivery_update",
+			"prescription_not_filled",
+			"prescription_ready",
+		):
 			self.assertEqual(found[name], [], name)
 		# Its URL button is seeded on the placeholder domain: nothing else is wrong.
 		self.assertTrue(found["payment_request"], "payment_request")
 		self.assertTrue(all("placeholder" in p for p in found["payment_request"]), found["payment_request"])
-		# "...ready for collection at {{3}}." ends on a variable followed by a full
-		# stop, which Twilio says Meta treats as ending on a variable
-		# (using-variables-with-content-api). Refused, and reported to the operator.
-		self.assertEqual(len(found["prescription_ready"]), 1, found["prescription_ready"])
-		self.assertIn("ends with a variable", found["prescription_ready"][0])
+
+	def test_a_body_ending_in_a_variable_and_a_full_stop_is_still_refused(self):
+		# T6 as first worded: Twilio says Meta treats "{{n}}." as ending on a
+		# variable (using-variables-with-content-api).
+		doc = self._template(
+			body=OLD_T6_BODY,
+			parameters=[
+				{"parameter_name": "a", "parameter_index": 1, "sample_value": "Ann"},
+				{"parameter_name": "b", "parameter_index": 2, "sample_value": "RX-1"},
+				{"parameter_name": "c", "parameter_index": 3, "sample_value": "Roseau Branch"},
+			],
+		)
+		found = template_submission.problems_for(doc.name)
+		self.assertEqual(len(found), 1, found)
+		self.assertIn("ends with a variable", found[0])
+
+	def _seeded_with_old_t6(self, status, provider_template_id=None):
+		name = "prescription_ready-en"
+		if frappe.db.exists("Relay Template", name):
+			frappe.delete_doc("Relay Template", name, force=True, ignore_permissions=True)
+		seed.create_approved_drafts(channel=CHANNEL)
+		frappe.db.set_value(
+			"Relay Template",
+			name,
+			{"body_text": OLD_T6_BODY, "status": status, "provider_template_id": provider_template_id},
+		)
+		return name
+
+	def test_the_seed_brings_a_draft_up_to_the_approved_wording(self):
+		name = self._seeded_with_old_t6("Draft")
+
+		result = seed.create_approved_drafts(channel=CHANNEL)
+
+		self.assertIn(name, result["updated"])
+		stored = frappe.db.get_value("Relay Template", name, ["body_text", "status"], as_dict=True)
+		self.assertEqual(stored.body_text, APPROVED_BODIES["prescription_ready"])
+		self.assertEqual(stored.status, "Draft")
+
+	def test_the_seed_never_touches_a_submitted_template(self):
+		for status in ("Pending", "Approved", "Rejected", "Paused", "Disabled"):
+			name = self._seeded_with_old_t6(status, SID)
+			modified = frappe.db.get_value("Relay Template", name, "modified")
+
+			result = seed.create_approved_drafts(channel=CHANNEL)
+
+			self.assertNotIn(name, result["updated"], status)
+			self.assertIn(name, result["existing"], status)
+			stored = frappe.db.get_value(
+				"Relay Template", name, ["body_text", "status", "modified"], as_dict=True
+			)
+			self.assertEqual(
+				(stored.body_text, stored.status, stored.modified), (OLD_T6_BODY, status, modified), status
+			)
+
+	def test_a_draft_already_submitted_to_twilio_is_not_rewritten(self):
+		# Content cannot be edited at Twilio once it exists; a Draft holding a
+		# ContentSid (approval refused after create) keeps its wording.
+		name = self._seeded_with_old_t6("Draft", SID)
+
+		result = seed.create_approved_drafts(channel=CHANNEL)
+
+		self.assertNotIn(name, result["updated"])
+		self.assertEqual(frappe.db.get_value("Relay Template", name, "body_text"), OLD_T6_BODY)

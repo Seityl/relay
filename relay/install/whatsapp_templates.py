@@ -8,10 +8,15 @@
 
 Creates Draft Relay Templates only: nothing is sent to Twilio or Meta.
 Submission is a separate, deliberate step (relay.api.templates.submit).
-A template that already exists is left exactly as it is.
+A template that already exists is left as it is, with one exception: a
+Draft that was never sent to Twilio (no provider id) has its body brought up
+to the approved wording. A submitted template -- Pending, Approved, or any
+template holding a ContentSid -- is never touched: Twilio content cannot be
+edited once created, and its wording is what WhatsApp reviewed.
 
-The wording is the operator's ruling of 2026-12-07, verbatim. Do not edit
-it here: a change of wording is a new approval. `payment_request`'s button
+The wording is the operator's ruling of 2026-12-07, verbatim (T6 re-ruled the
+same day: words after its last variable). Do not edit it here: a change of
+wording is a new approval. `payment_request`'s button
 points at a placeholder store domain, which every pharmacy replaces with its
 own before submitting; until then submission is refused.
 """
@@ -76,7 +81,7 @@ APPROVED = [
 	{
 		"template_name": "prescription_ready",
 		"category": "UTILITY",
-		"body_text": "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}.",
+		"body_text": "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}. Reply to this message if you have any questions.",
 		"parameters": _params(_NAME, _RX, ("location", "Roseau Branch")),
 	},
 ]  # fmt: skip
@@ -91,17 +96,32 @@ def _default_channel() -> str:
 
 
 def create_approved_drafts(channel: str = "") -> dict:
-	"""Create any of the six approved templates that do not exist yet, as Draft.
+	"""Create any of the six approved templates that do not exist yet, as Draft,
+	and bring an unsubmitted Draft's body up to the approved wording.
 
 	`channel` defaults to the site's only enabled Twilio channel. Returns
-	{"created": [...], "existing": [...]}. Commits when run from bench.
+	{"created": [...], "updated": [...], "existing": [...]}; "existing" is every
+	template left as it was. Commits when run from bench.
 	"""
 	channel = channel or _default_channel()
-	created, existing = [], []
+	created, updated, existing = [], [], []
 	for definition in APPROVED:
 		name = f"{definition['template_name']}-{LANGUAGE}"
 		if frappe.db.exists("Relay Template", name):
-			existing.append(name)
+			current = frappe.db.get_value(
+				"Relay Template", name, ["status", "provider_template_id", "body_text"], as_dict=True
+			)
+			if (
+				current.status == "Draft"
+				and not current.provider_template_id
+				and current.body_text != definition["body_text"]
+			):
+				doc = frappe.get_doc("Relay Template", name)
+				doc.body_text = definition["body_text"]
+				doc.save(ignore_permissions=True)
+				updated.append(name)
+			else:
+				existing.append(name)
 			continue
 		doc = frappe.get_doc(
 			{
@@ -113,4 +133,4 @@ def create_approved_drafts(channel: str = "") -> dict:
 			}
 		).insert(ignore_permissions=True)
 		created.append(doc.name)
-	return {"created": created, "existing": existing}
+	return {"created": created, "updated": updated, "existing": existing}
