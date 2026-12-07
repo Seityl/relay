@@ -525,3 +525,55 @@ class TestReportAndDoctype(unittest.TestCase):
 		)
 		self.assertEqual(c.summarize([c.Observation(c.SENDER, c.UNKNOWN)])[0], "Unknown")
 		self.assertEqual(c.summarize([])[0], "Unknown")
+
+
+class TestInteractiveKind(unittest.TestCase):
+	"""#58: an in-session list or quick-reply is its own kind, not a template."""
+
+	def test_interactive_parses_as_its_own_kind(self):
+		self.assertEqual(c.parse_kind("interactive"), (c.KIND_INTERACTIVE, ""))
+
+	def test_interactive_goes_only_inside_the_window(self):
+		self.assertTrue(decide(snap(), contact(window_open=True), "interactive").allowed)
+		for state in (
+			contact(window_open=False, window_detail="the last inbound was 3 days ago"),
+			contact(window_open=None),
+		):
+			decision = decide(snap(), state, "interactive")
+			self.assertEqual(
+				(decision.allowed, decision.dimension, decision.code), (False, c.SESSION_WINDOW, "63016")
+			)
+			self.assertIn(c.REASONS["wa.interactive_outside_24h_window"], decision.reason)
+		closed = decide(snap(), contact(window_open=False, window_detail="3 days ago"), "interactive")
+		self.assertIn("3 days ago", closed.reason)
+
+	def test_interactive_never_asks_for_template_approval(self):
+		for status in ("Draft", "Pending", "Rejected", ""):
+			template = c.TemplateState(name="session_list", status=status)
+			self.assertTrue(decide(snap(), contact(), "interactive", template=template).allowed, status)
+
+	def test_template_semantics_are_unchanged(self):
+		draft = c.TemplateState(name="t", status="Draft", category="UTILITY")
+		decision = decide(snap(), contact(), "template:UTILITY", template=draft)
+		self.assertEqual((decision.allowed, decision.dimension), (False, c.TEMPLATE))
+
+	def test_interactive_is_a_service_message_and_spends_the_free_tier(self):
+		spent = snap(service_messages_month=c.SERVICE_FREE_TIER)
+		self.assertEqual(decide(spent, contact(), "interactive").dimension, c.SERVICE_TIER)
+		self.assertTrue(
+			decide(
+				snap(billing_method_on_file=True, service_messages_month=c.SERVICE_FREE_TIER),
+				contact(),
+				"interactive",
+			).allowed
+		)
+
+	def test_account_gates_and_consent_still_refuse_interactive(self):
+		blocked = c.Observation(c.IDENTITY, c.BLOCKED, "not approved")
+		self.assertEqual(decide(snap(observations=[blocked]), contact(), "interactive").dimension, c.IDENTITY)
+		self.assertEqual(decide(snap(), contact(blocked=True), "interactive").dimension, c.CONSENT)
+
+	def test_interactive_is_refused_where_there_is_no_whatsapp(self):
+		decision = decide(snap("Email"), contact(window_open=None), "interactive")
+		self.assertFalse(decision.allowed)
+		self.assertEqual(decision.reason, c.REASONS["interactive.unsupported"])
