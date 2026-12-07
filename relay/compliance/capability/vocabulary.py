@@ -65,6 +65,11 @@ WHATSAPP_PROVIDERS = frozenset({TWILIO, META})
 KIND_REPLY = "reply"
 KIND_MEDIA = "media"
 KIND_TEMPLATE = "template"
+#: An in-session interactive Content message: a `twilio/list-picker` or a
+#: `twilio/quick-reply` of at most three buttons (#58). Only inside the 24h
+#: window, never Meta-approved -- so it is not a template, and it never asks
+#: the template dimension anything.
+KIND_INTERACTIVE = "interactive"
 TEMPLATE_CATEGORIES = ("UTILITY", "MARKETING", "AUTHENTICATION")
 
 #: Meta: "each business phone number has one free tier of 1,000 delivered
@@ -182,14 +187,14 @@ class Decision:
 
 
 def parse_kind(kind: str) -> tuple[str, str]:
-	"""`reply` | `media` | `template:<CATEGORY>` -> (base, category). Raises ValueError."""
+	"""`reply` | `media` | `interactive` | `template:<CATEGORY>` -> (base, category). Raises ValueError."""
 	raw = (kind or "").strip()
-	if raw in (KIND_REPLY, KIND_MEDIA):
+	if raw in (KIND_REPLY, KIND_MEDIA, KIND_INTERACTIVE):
 		return raw, ""
 	base, _, category = raw.partition(":")
 	if base == KIND_TEMPLATE and category.upper() in TEMPLATE_CATEGORIES:
 		return KIND_TEMPLATE, category.upper()
 	raise ValueError(
-		f"kind {kind!r} is not one of reply, media, "
+		f"kind {kind!r} is not one of reply, media, interactive, "
 		+ ", ".join(f"template:{c}" for c in TEMPLATE_CATEGORIES)
 	)

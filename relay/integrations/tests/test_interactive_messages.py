@@ -266,6 +266,18 @@ class TestRefusals(_Base):
 		self.assertEqual(outbound_queue._process_single(row), "refused")
 
 
+class TestTheAdapterSends(_Base):
+	def test_an_interactive_row_without_a_content_sid_is_refused_not_sent_as_text(self):
+		adapter = TwilioAdapter(frappe.get_doc("Relay Account", ACCOUNT))
+		for payload in ("", "{}", json.dumps({"content_sid": "not-a-sid"})):
+			with self.assertRaises(frappe.ValidationError):
+				adapter._interactive_fields(frappe._dict(name="Q-1", interactive_payload=payload))
+		self.assertEqual(
+			adapter._interactive_fields(frappe._dict(name="Q-1", interactive_payload={"content_sid": SID})),
+			{"ContentSid": SID},
+		)
+
+
 class TestInboundReplies(_Base):
 	def adapter(self):
 		return TwilioAdapter(frappe.get_doc("Relay Account", ACCOUNT))

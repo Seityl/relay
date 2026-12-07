@@ -238,11 +238,14 @@ def kind_for(message_type: str, content_type: str = "text", template: str = "") 
 
 	Interactive messages are session messages: "When the window closes, you
 	can only send pre-approved template messages" (Meta send-messages,
-	CONFIRMED), so they are `reply`.
+	CONFIRMED). They are their own kind, `interactive` (#58), which is
+	allowed only inside a known-open window and never consults a template.
 	"""
 	if message_type == "Template":
 		category = (frappe.db.get_value("Relay Template", template, "category") if template else "") or ""
 		return f"template:{category.upper() or 'UTILITY'}"
+	if message_type == "Interactive":
+		return rules.KIND_INTERACTIVE
 	if content_type and content_type not in ("text", "html", "interactive"):
 		return rules.KIND_MEDIA
 	return rules.KIND_REPLY
