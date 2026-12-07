@@ -66,6 +66,24 @@ def process_opt_in(
 	frappe.db.commit()
 
 
+def record_inbound_consent(event_type: str, contact_doc, message_doc):
+	"""Record the opt-out or opt-in an inbound message's own text asked for.
+
+	The one call site is inbound processing (relay.intent.engine
+	.classify_message), which runs it for every STOP/START regardless of
+	rules or claims (#50). `event_type` is "Opt-Out" or "Opt-In"; anything
+	else is a programming error.
+	"""
+	account = getattr(message_doc, "account", "") or ""
+	channel = (frappe.db.get_value("Relay Account", account, "channel") or "") if account else ""
+	if event_type == "Opt-Out":
+		process_stop_request(contact_doc, channel=channel, account=account, message_doc=message_doc)
+	elif event_type == "Opt-In":
+		process_opt_in(contact_doc, channel=channel, account=account, message_doc=message_doc)
+	else:
+		raise ValueError(f"not a consent event: {event_type!r}")
+
+
 def check_can_send(contact_doc, raise_error: bool = False) -> bool:
 	"""Return True if Relay is allowed to message the contact."""
 	contact_doc = _resolve_contact(contact_doc)

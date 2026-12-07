@@ -55,6 +55,8 @@ from frappe.utils import get_datetime
 from relay.intent.engine import classify_message
 
 ACCOUNT = "Rule Execution Test Account"
+#: Seeded rules (relay.install.install.DEFAULT_AUTO_REPLY_RULES) these tests rely on.
+ENABLED_FOR_THESE_TESTS = ("Stop / Unsubscribe", "Greeting", "Refill Request", "Fallback")
 
 
 class TestRuleExecution(IntegrationTestCase):
@@ -100,6 +102,13 @@ class TestRuleExecution(IntegrationTestCase):
 		# The savepoint restores the ROW, not the class fixture object:
 		# process_stop_request set is_blocked on the shared object in memory.
 		self.contact.reload()
+		# The seeded rules ship disabled (#50); these tests are about how an
+		# enabled one is applied, so each enables the ones it exercises --
+		# inside the savepoint, so the site's rules stay as they were. The
+		# Fallback is enabled so the claim tests prove the claim silences
+		# it, rather than passing because there is nothing to silence.
+		for rule in ENABLED_FOR_THESE_TESTS:
+			frappe.db.set_value("Relay Auto Reply Rule", rule, "enabled", 1)
 
 	def _classify(self, message, held):
 		"""Classify without letting the engine commit the test transaction.
