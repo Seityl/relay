@@ -16,10 +16,12 @@ import hmac
 import json
 import pathlib
 import unittest
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import frappe
 import requests
+
 from relay.integrations.base_adapter import PermanentRejection
 from relay.integrations.twilio_adapter import STATUS_MAP, TwilioAdapter
 
@@ -288,7 +290,9 @@ class TestTwilioAdapter(unittest.TestCase):
 			{"MessageSid": "SM-unknown-status", "MessageStatus": "something-new"}
 		)
 		self.assertIsNone(event, "an unmappable status was parsed into an event")
-		named = [c for c in self.log_error.call_args_list if "something-new" in str(c.kwargs.get("title", ""))]
+		named = [
+			c for c in self.log_error.call_args_list if "something-new" in str(c.kwargs.get("title", ""))
+		]
 		self.assertTrue(
 			named,
 			f"the skipped status was not named: {self.log_error.call_args_list}",
@@ -301,9 +305,7 @@ class TestTwilioAdapter(unittest.TestCase):
 		rebuilt from the request's own Host header -- so a proxy rewrite
 		presents as a bad Auth Token and nobody is told why. The
 		misconfiguration is named in the Error Log."""
-		self.adapter._signed_url(
-			type("_R", (), {"path": PATH, "query_string": b""})()
-		)
+		self.adapter._signed_url(type("_R", (), {"path": PATH, "query_string": b""})())
 		named = [c for c in self.log_error.call_args_list if "host_name" in str(c.kwargs.get("title", ""))]
 		self.assertTrue(named, f"the unset host_name was not named: {self.log_error.call_args_list}")
 
@@ -311,11 +313,11 @@ class TestTwilioAdapter(unittest.TestCase):
 		"""The control for the config-gap warning: with host_name set (the
 		production configuration), the origin is canonical and nothing logs."""
 		with patch.dict(frappe.local.conf, {"host_name": ORIGIN}):
-			self.adapter._signed_url(
-				type("_R", (), {"path": PATH, "query_string": b""})()
-			)
+			self.adapter._signed_url(type("_R", (), {"path": PATH, "query_string": b""})())
 		named = [c for c in self.log_error.call_args_list if "host_name" in str(c.kwargs.get("title", ""))]
-		self.assertFalse(named, f"host_name is set but the check still warned: {self.log_error.call_args_list}")
+		self.assertFalse(
+			named, f"host_name is set but the check still warned: {self.log_error.call_args_list}"
+		)
 
 	# --- the capability declaration --------------------------------------
 
@@ -361,9 +363,7 @@ class TestTwilioAdapter(unittest.TestCase):
 
 		with patch("frappe.utils.get_url", return_value=ORIGIN):
 			with patch("frappe.request", self._received(params)):
-				self.assertTrue(
-					self.adapter.validate_webhook_signature(b"", self._sign(signed, params))
-				)
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
 
 	def test_a_signature_computed_over_a_different_url_is_rejected(self):
 		"""The URL is part of what is signed, which is the point.
@@ -508,7 +508,7 @@ class TestTwilioSendRefusals(unittest.TestCase):
 	"""
 
 	#: https://www.twilio.com/docs/api/errors/{code}
-	DOCUMENTED_PERMANENT = {
+	DOCUMENTED_PERMANENT: ClassVar[dict] = {
 		20003: "Permission Denied (credentials, or the Primary Compliance Profile gate)",
 		21211: "Invalid 'To' Phone Number (not E.164)",
 		63016: "Outside messaging window; use a Message Template instead",
@@ -558,7 +558,10 @@ class TestTwilioSendRefusals(unittest.TestCase):
 		with (
 			patch.object(TwilioAdapter, "_resolve_recipient", return_value="whatsapp:+15550001111"),
 			patch.object(TwilioAdapter, "_callback_url", return_value="https://relay.example/cb"),
-			patch("relay.integrations.twilio_adapter.requests.post", side_effect=requests.ConnectionError("down")),
+			patch(
+				"relay.integrations.twilio_adapter.requests.post",
+				side_effect=requests.ConnectionError("down"),
+			),
 			patch("frappe.log_error"),
 		):
 			with self.assertRaises(frappe.ValidationError) as raised:
