@@ -84,6 +84,48 @@ def record_inbound_consent(event_type: str, contact_doc, message_doc):
 		raise ValueError(f"not a consent event: {event_type!r}")
 
 
+def is_opt_out_confirmation_row(queue_doc) -> bool:
+	"""Whether an outbound queue row is the STOP confirmation (#54).
+
+	Gathers the facts for the pure predicate in
+	relay.compliance.opt_out_confirmation, whose docstring says why this
+	single exemption from the consent check exists and why it is narrow.
+	"""
+	from relay.compliance.opt_out_confirmation import is_opt_out_confirmation
+
+	if queue_doc.reference_doctype != "Relay Message" or not queue_doc.reference_name:
+		return False
+	inbound = frappe.db.get_value(
+		"Relay Message",
+		queue_doc.reference_name,
+		["direction", "contact", "message_body"],
+		as_dict=True,
+	)
+	if not inbound:
+		return False
+	latest = frappe.get_all(
+		"Relay Consent Log",
+		filters={"contact": queue_doc.contact},
+		fields=["event_type", "source_message"],
+		order_by="creation desc",
+		limit=1,
+	)
+	opted_out_by = latest[0].source_message if latest and latest[0].event_type == "Opt-Out" else ""
+	return is_opt_out_confirmation(
+		reference_doctype=queue_doc.reference_doctype,
+		reference_name=queue_doc.reference_name,
+		row_contact=queue_doc.contact,
+		inbound_direction=inbound.direction,
+		inbound_contact=inbound.contact,
+		inbound_text=inbound.message_body or "",
+		opted_out_by=opted_out_by or "",
+		replies_to_inbound=frappe.db.count(
+			"Relay Outbound Queue",
+			{"reference_doctype": "Relay Message", "reference_name": queue_doc.reference_name},
+		),
+	)
+
+
 def check_can_send(contact_doc, raise_error: bool = False) -> bool:
 	"""Return True if Relay is allowed to message the contact."""
 	contact_doc = _resolve_contact(contact_doc)
