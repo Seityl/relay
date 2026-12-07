@@ -3,6 +3,8 @@
 
 """Relay Account controller."""
 
+import json
+
 import frappe
 from frappe.model.document import Document
 
@@ -15,6 +17,42 @@ class RelayAccount(Document):
 			self.api_url = "https://graph.facebook.com"
 		if not self.api_version:
 			self.api_version = "v20.0"
+		if self._provider() == "Twilio":
+			self._validate_twilio_credentials()
+
+	def _provider(self) -> str:
+		if not self.channel:
+			return ""
+		return frappe.get_cached_value("Relay Channel", self.channel, "provider") or ""
+
+	def _validate_twilio_credentials(self):
+		"""Refuse a malformed Account SID or Auth Token on save (#49).
+
+		Here rather than in a service because it must hold on every write path
+		(Desk, REST, import), which is what a controller is for. The token is
+		checked only when set or changed: a stored one reads back masked
+		(`*****`), and validate() runs before Frappe encrypts a new one.
+		"""
+		from relay.compliance.capability.credentials import twilio_credential_problems
+
+		credentials = self.credentials or {}
+		if isinstance(credentials, str):
+			try:
+				credentials = json.loads(credentials)
+			except ValueError:
+				credentials = None
+		if not isinstance(credentials, dict):
+			frappe.throw(
+				'Credentials must be a JSON object such as {"account_sid": "AC..."}.',
+				title="Invalid Twilio credentials",
+			)
+		sid = credentials.get("account_sid")
+		token = (
+			self.access_token if self.access_token and not self.is_dummy_password(self.access_token) else None
+		)
+		problems = twilio_credential_problems(None if sid is None else str(sid), token)
+		if problems:
+			frappe.throw("<br>".join(problems), title="Invalid Twilio credentials")
 
 	def get_access_token(self) -> str:
 		"""Return decrypted access token."""
