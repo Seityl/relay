@@ -145,9 +145,9 @@ class RelayInbox {
 		if (!doctype || !name) {
 			return "";
 		}
-		return `<a href="${frappe.utils.get_form_link(doctype, name)}" class="badge badge-info">${frappe.escape_html(
+		return `<a href="${frappe.utils.get_form_link(doctype, name)}" class="badge badge-info">${frappe.utils.escape_html(
 			__(doctype)
-		)} ${frappe.escape_html(name)}</a>`;
+		)} ${frappe.utils.escape_html(name)}</a>`;
 	}
 
 	load_threads() {
@@ -179,17 +179,17 @@ class RelayInbox {
 				? `<span class="badge badge-primary">${t.unread_count}</span>`
 				: "";
 			const reference_badge = t.reference_doctype
-				? `<span class="badge badge-info ml-1">${frappe.escape_html(__(t.reference_doctype))}</span>`
+				? `<span class="badge badge-info ml-1">${frappe.utils.escape_html(__(t.reference_doctype))}</span>`
 				: "";
 			const last_at = t.last_message_at
 				? frappe.datetime.prettyDate(t.last_message_at)
 				: "";
-			const preview = frappe.escape_html(t.last_message || "").replace(/\n/g, " ");
+			const preview = frappe.utils.escape_html(t.last_message || "").replace(/\n/g, " ");
 
 			this.thread_list.append(`
 				<div class="thread-item p-3" data-name="${t.name}" style="cursor: pointer; border-bottom: 1px solid var(--border-color);">
 					<div class="d-flex justify-content-between">
-						<strong>${frappe.escape_html(t.contact_name || t.contact)}</strong>
+						<strong>${frappe.utils.escape_html(t.contact_name || t.contact)}</strong>
 						<div>${unread_badge} ${reference_badge}</div>
 					</div>
 					<div class="text-muted small">${__(t.status)} · ${t.phone_number || t.email || ""}</div>
@@ -249,7 +249,7 @@ class RelayInbox {
 			if (m.content_type === "html") {
 				body = m.html_body || m.message_body || "";
 			} else {
-				body = frappe.escape_html(m.message_body || "").replace(/\n/g, "<br>");
+				body = frappe.utils.escape_html(m.message_body || "").replace(/\n/g, "<br>");
 			}
 
 			if (m.attachments && m.attachments.length) {
@@ -287,7 +287,7 @@ class RelayInbox {
 		if (is_image && a.file_url) {
 			return `<a href="${a.file_url}" target="_blank"><img src="${a.file_url}" style="max-width: 200px; max-height: 150px; border-radius: 4px;" /></a>`;
 		}
-		return `<a href="${a.file_url || "#"}" target="_blank" class="badge badge-light">${frappe.escape_html(a.file_name || "Attachment")}</a>`;
+		return `<a href="${a.file_url || "#"}" target="_blank" class="badge badge-light">${frappe.utils.escape_html(a.file_name || "Attachment")}</a>`;
 	}
 
 	status_icon(status) {
@@ -311,7 +311,7 @@ class RelayInbox {
 				this.template_select.find("option:not(:first)").remove();
 				templates.forEach((t) => {
 					this.template_select.append(
-						`<option value="${t.name}">${frappe.escape_html(t.template_name)}</option>`
+						`<option value="${t.name}">${frappe.utils.escape_html(t.template_name)}</option>`
 					);
 				});
 			},
@@ -340,7 +340,7 @@ class RelayInbox {
 					this.template_params_area.append(`
 						<input type="text" class="form-control param-input mb-1"
 							data-index="${p.parameter_index}"
-							placeholder="${frappe.escape_html(p.parameter_name)}" />
+							placeholder="${frappe.utils.escape_html(p.parameter_name)}" />
 					`);
 				});
 			},
