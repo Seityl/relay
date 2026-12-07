@@ -4,8 +4,8 @@
 """Seed WhatsApp templates as Draft Relay Templates, from definitions the caller owns.
 
 Relay holds no template wording of its own (#52): an app that uses relay
-keeps its approved definitions and calls `create_drafts` (rxflow ships the
-six templates approved on Seityl/relay#47 this way):
+keeps its approved definitions and calls `create_drafts` (the six templates
+approved on Seityl/relay#47 move to rxflow: Seityl/RxFlow#291):
 
     bench --site <site> execute relay.install.whatsapp_templates.create_drafts \\
         --kwargs '{"definitions": [...], "channel": "Twilio"}'
