@@ -34,7 +34,7 @@ from frappe.tests import IntegrationTestCase
 
 from relay.webhooks.handler import _handle_post, _signature_from
 
-AUTH_TOKEN = "gate-test-auth-token"
+AUTH_TOKEN = "9" * 32  # the shape Twilio issues; #49 refuses others on save
 ACCOUNT = "Twilio-Gate-Test"
 CHANNEL = "Twilio Gate Test Channel"
 ORIGIN = "https://relay.test"

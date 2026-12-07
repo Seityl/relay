@@ -201,7 +201,7 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 				"credentials": json.dumps({"account_sid": "AC" + "0" * 32}),
 			}
 		)
-		twilio.access_token = "test-auth-token"
+		twilio.access_token = "0" * 32  # the shape Twilio issues (#49)
 		cls.twilio_account = twilio.insert(ignore_permissions=True)
 
 		frappe.get_doc(

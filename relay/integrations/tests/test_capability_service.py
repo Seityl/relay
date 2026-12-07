@@ -160,7 +160,8 @@ class CapabilityTestCase(IntegrationTestCase):
 				"status": "Active",
 				"channel": "Twilio",
 				"identifier_value": SENDER_NUMBER,
-				"access_token": "test-auth-token",
+				# The shapes Twilio issues (#49 refuses anything else on save).
+				"access_token": "0" * 32,
 				"credentials": json.dumps({"account_sid": "AC00000000000000000000000000000000"}),
 			}
 		).insert(ignore_permissions=True)
@@ -289,6 +290,52 @@ class TestRefresh(CapabilityTestCase):
 		self.refresh(fake)
 		self.assertEqual(self.row(c.CREDENTIALS).status, c.BLOCKED)
 		self.assertNotEqual(self.row(c.IDENTITY).status, c.BLOCKED)
+
+	def test_a_successful_poll_records_credentials_ok(self):
+		"""#49: credentials stayed "Unknown / Never observed" after a clean poll,
+		because only a 20003 ever wrote the row. Twilio answering the
+		authenticated reads is the observation that the credentials work."""
+		self.refresh()
+		credentials = self.row(c.CREDENTIALS)
+		self.assertEqual((credentials.status, credentials.source), (c.OK, c.SOURCE_POLL))
+		report = {r["dimension"]: r for r in service.capability_report(self.account.name)}
+		self.assertEqual(report[c.CREDENTIALS]["status"], c.OK)
+
+	def test_a_20003_poll_does_not_also_claim_credentials_ok(self):
+		self.refresh()
+		fake = TwilioFake(fail={"/v2/Channels/Senders": (401, {"code": 20003, "message": "Authenticate"})})
+		self.refresh(fake)
+		self.assertEqual(self.row(c.CREDENTIALS).status, c.BLOCKED)
+
+	def test_a_malformed_sid_is_a_credentials_failure_not_a_crash(self):
+		"""#49, live: the placeholder `AC…` raised UnicodeEncodeError inside
+		requests' Basic auth header and the refresh died. It is now refused
+		before any call, recorded on `credentials` with the reason, and the
+		report is returned."""
+		frappe.db.set_value(
+			"Relay Account", self.account.name, "credentials", json.dumps({"account_sid": "AC…"})
+		)
+		fake = TwilioFake()
+		with patch("relay.integrations.twilio_capability.requests.get", side_effect=fake):
+			report = service.refresh_capability(self.account.name)
+		self.assertEqual(fake.urls, [], "a malformed SID still reached Twilio")
+		credentials = self.row(c.CREDENTIALS)
+		self.assertEqual(credentials.status, c.BLOCKED)
+		self.assertIn("Account SID", credentials.detail)
+		self.assertNotIn("AC…", credentials.detail)
+		self.assertEqual({r["dimension"]: r["status"] for r in report}[c.CREDENTIALS], c.BLOCKED)
+
+	def test_a_malformed_stored_token_is_a_credentials_failure_not_a_crash(self):
+		from frappe.utils.password import set_encrypted_password
+
+		set_encrypted_password("Relay Account", self.account.name, "legacy-token…", "access_token")
+		fake = TwilioFake()
+		with patch("relay.integrations.twilio_capability.requests.get", side_effect=fake):
+			service.refresh_capability(self.account.name)
+		self.assertEqual(fake.urls, [])
+		credentials = self.row(c.CREDENTIALS)
+		self.assertEqual(credentials.status, c.BLOCKED)
+		self.assertIn("Auth Token", credentials.detail)
 
 	def test_an_offline_sender_refuses_sends(self):
 		self.refresh(TwilioFake(sender_status="OFFLINE"))

@@ -146,7 +146,7 @@ class TestAnUnstorableStatus(IntegrationTestCase):
 					"account_name": TWILIO_ACCOUNT,
 					"status": "Active",
 					"channel": TWILIO_CHANNEL,
-					"access_token": "edgecase-twilio-auth-token",
+					"access_token": "e" * 32,  # Twilio issues 32 hex (#49)
 					"credentials": json.dumps({"account_sid": "AC00000000000000000000000000000000"}),
 				}
 			).insert(ignore_permissions=True)
@@ -179,7 +179,7 @@ class TestAnUnstorableStatus(IntegrationTestCase):
 		return self._drive(request)
 
 	def _post_twilio(self, account: str, params: dict):
-		token = "edgecase-twilio-auth-token"
+		token = "e" * 32  # Twilio issues 32 hex (#49)
 		url = f"{ORIGIN}{PATH}?account={account}"
 		signature = _twilio_signature(url, params, token)
 		request = _FormRequest(params, {"X-Twilio-Signature": signature}, account)
