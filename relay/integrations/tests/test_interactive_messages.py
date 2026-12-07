@@ -11,8 +11,8 @@ raise in every test unless a test answers a URL itself. Shapes:
 - send: Messages.json with `ContentSid`, as relay already sends templates;
 - inbound: `ButtonPayload`/`ButtonText` are documented at
   https://www.twilio.com/docs/messaging/guides/webhook-request; `ListId`/
-  `ListTitle` are NOT documented there (see interactive_reply) and are
-  fixtures of the names relay expects, pending a live reply.
+  `ListTitle`/`ListDescription` are not documented there and were verified
+  live on rxflow-dev 2026-12-07 (relay#58).
 """
 
 import json

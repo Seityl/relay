@@ -540,7 +540,10 @@ class TwilioAdapter(BaseChannelAdapter):
 			from_identifier=self._sender_identifier(payload),
 			message_type=message_type,
 			content_type=content_type,
-			body=payload.get("Body") or reply.get("title") or "",
+			# For a tap the body is the human title: Twilio's `Body` carries the
+			# list item's id (live, rxflow-dev 2026-12-07), and the inbox must
+			# not show an id (Name Tag Rule). The id lives in interactive_payload.
+			body=(reply.get("title") if reply else "") or payload.get("Body") or "",
 			attachments=[a.attachment for a in attachments],
 			interactive_payload=reply,
 			raw_payload=dict(payload),
@@ -769,24 +772,26 @@ class TwilioAdapter(BaseChannelAdapter):
 def interactive_reply(payload: dict) -> dict:
 	"""The choice in an inbound list or quick-reply tap, or {} for anything else (#58).
 
-	Returns {"type": "list_reply" | "button_reply", "id", "title"} plus
-	"replied_to" (the SID of the message the tap answers) when Twilio sends
-	it. Consumers read `id`, which is the id they supplied when sending,
-	whichever kind of reply it was.
+	Returns {"type": "list_reply" | "button_reply", "id", "title"}, plus
+	"description" for a list item that has one and "replied_to" (the SID of
+	the message the tap answers) when Twilio sends it. Consumers read `id`,
+	the id they supplied when sending. `title` is the human text; it falls
+	back to `Body` only when Twilio sends no title field.
 
-	Field names (fetched 2026-12-07):
-	- `ButtonPayload`, `ButtonText`: documented for inbound rich messages
-	  (https://www.twilio.com/docs/messaging/guides/webhook-request); the
-	  quick-reply page says the button's `id` "is returned in the inbound
-	  ButtonPayload field" and its title "in the inbound Body and ButtonText
-	  fields" (https://www.twilio.com/docs/content/twilio-quick-reply).
-	- `OriginalRepliedMessageSid`: documented on the webhook-request page.
-	- `ListId`, `ListTitle`: UNCONFIRMED. Neither the webhook-request page nor
-	  the list-picker page (https://www.twilio.com/docs/content/twiliolist-picker)
-	  names the fields a list-item reply carries. These are the names relay
-	  expects; a list reply that instead arrives as ButtonPayload/ButtonText
-	  is still read, as a `button_reply` with the same `id`. A live reply
-	  settles it.
+	Field names:
+	- List reply -- `ListId`, `ListTitle`, `ListDescription` (with
+	  `MessageType=interactive`): CONFIRMED, verified live on rxflow-dev
+	  2026-12-07, relay#58. On that reply `Body` carried the item id, not its
+	  title. No Twilio page names these fields (checked: the list-picker page
+	  https://www.twilio.com/docs/content/twiliolist-picker and
+	  https://www.twilio.com/docs/messaging/guides/webhook-request).
+	- Quick reply -- `ButtonPayload`, `ButtonText`: documented for inbound
+	  rich messages (webhook-request page above); the quick-reply page says
+	  the button's `id` "is returned in the inbound ButtonPayload field" and
+	  its title "in the inbound Body and ButtonText fields"
+	  (https://www.twilio.com/docs/content/twilio-quick-reply).
+	- `OriginalRepliedMessageSid`: documented on the webhook-request page and
+	  present on the live list reply.
 	"""
 	list_id = (payload.get("ListId") or "").strip()
 	if list_id:
@@ -795,6 +800,8 @@ def interactive_reply(payload: dict) -> dict:
 			"id": list_id,
 			"title": payload.get("ListTitle") or payload.get("Body") or "",
 		}
+		if payload.get("ListDescription"):
+			reply["description"] = payload["ListDescription"]
 	else:
 		button = (payload.get("ButtonPayload") or "").strip()
 		if not button:
