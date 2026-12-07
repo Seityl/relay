@@ -77,3 +77,63 @@ class TestTwilioCredentialsOnSave(IntegrationTestCase):
 		doc = _twilio_account("Creds Email", sid="not-a-sid", token="smtp-secret", channel=email_channel())
 		doc.insert(ignore_permissions=True)
 		self.assertTrue(frappe.db.exists("Relay Account", doc.name))
+
+
+class TestInboundWebhookUrl(IntegrationTestCase):
+	"""#49 D: the form shows the encoded inbound URL so it is copied, not typed."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("webhook_url_display")
+		self.addCleanup(frappe.db.rollback, save_point="webhook_url_display")
+
+	def test_a_twilio_account_shows_the_same_url_relay_hands_twilio(self):
+		from relay.integrations.twilio_adapter import webhook_url
+
+		doc = _twilio_account("Seityl Url Display").insert(ignore_permissions=True)
+		loaded = frappe.get_doc("Relay Account", doc.name)
+		self.assertEqual(loaded.inbound_webhook_url, webhook_url(doc.name))
+		self.assertIn("?account=Seityl+Url+Display", loaded.inbound_webhook_url)
+		self.assertEqual(loaded.as_dict()["inbound_webhook_url"], webhook_url(doc.name))
+		self.assertFalse(
+			frappe.db.has_column("Relay Account", "inbound_webhook_url"), "the display must not be stored"
+		)
+
+	def test_other_channels_show_nothing(self):
+		from relay.integrations.tests._email_fixtures import email_account
+
+		name = email_account("Url Display Email")
+		self.assertFalse(frappe.get_doc("Relay Account", name).inbound_webhook_url)
+
+
+class TestAccountForProvider(IntegrationTestCase):
+	"""get_account_for_provider (Seityl/relay#36): a channel's own account, not the site default."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("account_for_provider")
+		self.addCleanup(frappe.db.rollback, save_point="account_for_provider")
+
+	def test_none_when_the_provider_has_no_active_account(self):
+		from relay.relay.doctype.relay_account.relay_account import get_account_for_provider
+
+		self.assertIsNone(get_account_for_provider("No Such Provider"))
+
+	def test_the_flagged_default_wins_and_inactive_is_ignored(self):
+		from relay.integrations.tests._email_fixtures import email_account, isolate_email_accounts
+		from relay.relay.doctype.relay_account.relay_account import get_account_for_provider
+
+		isolate_email_accounts()
+		email_account("Prov Plain", default_out=0)
+		flagged = email_account("Prov Default", default_out=1)
+		email_account("Prov Inactive", status="Inactive", default_out=1)
+		self.assertEqual(get_account_for_provider("Email", "outgoing"), flagged)
+
+	def test_incoming_uses_the_incoming_flag(self):
+		from relay.integrations.tests._email_fixtures import email_account, isolate_email_accounts
+		from relay.relay.doctype.relay_account.relay_account import get_account_for_provider
+
+		isolate_email_accounts()
+		email_account("Prov Out", default_out=1)
+		incoming = email_account("Prov In", default_in=1)
+		self.assertEqual(get_account_for_provider("Email", "incoming"), incoming)
