@@ -149,6 +149,15 @@ class TestTwilioAsksForTemplateStatus(unittest.TestCase):
 		self.assertEqual(event.status, "Approved")
 		self.assertEqual(event.provider_status, "approved")
 
+	def test_twilio_reports_the_category_whatsapp_approved_it_under(self):
+		# #47: a UTILITY submission WhatsApp judges MARKETING is approved as MARKETING.
+		answer = _approval(SID_A, "approved")
+		answer["whatsapp"]["category"] = "MARKETING"
+		with patch.object(twilio_adapter.requests, "get", return_value=_Response(200, answer)):
+			event = self.adapter.fetch_template_status(_Template())
+
+		self.assertEqual(event.category, "MARKETING")
+
 	def test_twilio_is_understood_whichever_case_it_spells_a_status_in(self):
 		# The API answers in lower case; Twilio's own docs table capitalises.
 		with patch.object(
@@ -237,6 +246,9 @@ class TestTemplateStatusFollowsTheProvider(IntegrationTestCase):
 				"doctype": "Relay Template",
 				"template_name": f"tstatus_{frappe.generate_hash(length=8)}",
 				"language_code": "en",
+				# The category Twilio's _approval answers with, so a poll that
+				# changes nothing saves nothing (#47 stores a changed category).
+				"category": "UTILITY",
 				"status": status,
 				"channel": channel,
 				"provider_template_id": provider_template_id,

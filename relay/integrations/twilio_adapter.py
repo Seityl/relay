@@ -108,6 +108,19 @@ TEMPLATE_STATUS_MAP = {
 	"disabled": "Disabled",
 }
 
+#: WhatsApp template categories, as Relay Template.category spells them
+#: (relay_template.json). WhatsApp may approve a UTILITY submission as
+#: MARKETING, and the approval request's `category` then says so (#47):
+#: https://www.twilio.com/docs/content/content-api-resources#fetch-an-approval-status-request
+TEMPLATE_CATEGORIES = ("UTILITY", "MARKETING", "AUTHENTICATION")
+
+
+def template_category(value) -> str:
+	"""Twilio's category for a template in relay's spelling; "" if it is not one relay stores."""
+	category = (value or "").strip().upper()
+	return category if category in TEMPLATE_CATEGORIES else ""
+
+
 #: Twilio media MIME prefix -> Relay `content_type` option
 #: (relay_message.json:102).
 MEDIA_KINDS = (
@@ -400,7 +413,8 @@ class TwilioAdapter(BaseChannelAdapter):
 		except requests.RequestException as e:
 			frappe.throw(f"Could not reach Twilio for Relay Template {template_doc.name} ({sid}): {e}")
 
-		raw = ((response.json().get("whatsapp") or {}).get("status") or "").lower()
+		whatsapp = response.json().get("whatsapp") or {}
+		raw = (whatsapp.get("status") or "").lower()
 		if raw not in TEMPLATE_STATUS_MAP:
 			frappe.throw(
 				f"Twilio reports approval status '{raw}' for Relay Template "
@@ -413,6 +427,7 @@ class TwilioAdapter(BaseChannelAdapter):
 			status=TEMPLATE_STATUS_MAP[raw],
 			provider_status=raw,
 			raw_payload=response.json(),
+			category=template_category(whatsapp.get("category")),
 		)
 
 	# --- inbound ---------------------------------------------------------

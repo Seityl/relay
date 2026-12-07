@@ -453,6 +453,62 @@ class TestProviderState(unittest.TestCase):
 		self.assertEqual(c.twilio_template_observation([], None).status, c.UNKNOWN)
 
 
+class TestTemplateDimensionFromRelaysOwnTemplates(unittest.TestCase):
+	"""#47: the per-template approval status relay polls feeds the template dimension."""
+
+	@staticmethod
+	def row(name, status, category="UTILITY", requested=""):
+		return {"name": name, "status": status, "category": category, "requested_category": requested}
+
+	def test_no_submitted_template_reads_as_none_found(self):
+		self.assertEqual(c.relay_template_observation([]).status, c.UNKNOWN)
+		self.assertEqual(c.relay_template_observation([]).detail, "No WhatsApp templates found")
+
+	def test_one_approved_template_is_ok_and_not_none_found(self):
+		observation = c.relay_template_observation(
+			[self.row("prescription_receipt-en", "Approved"), self.row("refill_reminder-en", "Pending")]
+		)
+		self.assertEqual(observation.status, c.OK)
+		self.assertNotIn("No WhatsApp templates found", observation.detail)
+		self.assertIn("1 Approved", observation.detail)
+		self.assertIn("1 Pending", observation.detail)
+
+	def test_only_pending_templates_is_a_warning(self):
+		observation = c.relay_template_observation([self.row("a-en", "Pending")])
+		self.assertEqual(observation.status, c.WARNING)
+		self.assertIn("None approved yet", observation.detail)
+
+	def test_a_paused_rejected_or_disabled_template_is_named(self):
+		for status in ("Paused", "Rejected", "Disabled"):
+			observation = c.relay_template_observation(
+				[self.row("a-en", "Approved"), self.row("b-en", status)]
+			)
+			self.assertEqual(observation.status, c.WARNING, status)
+			self.assertIn(f"b-en: {status}", observation.detail)
+
+	def test_a_recategorised_template_is_shown(self):
+		observation = c.relay_template_observation(
+			[self.row("refill_reminder-en", "Approved", category="MARKETING", requested="UTILITY")]
+		)
+		self.assertEqual(observation.status, c.WARNING)
+		self.assertIn("refill_reminder-en", observation.detail)
+		self.assertIn("UTILITY -> MARKETING", observation.detail)
+		self.assertEqual(observation.facts["recategorised"], ["refill_reminder-en"])
+
+	def test_the_provider_list_wins_unless_it_found_nothing_or_relay_saw_a_recategorisation(self):
+		provider_none = c.twilio_template_observation([], None)
+		provider_ok = c.Observation(c.TEMPLATE, c.OK, "1 approved")
+		local_ok = c.relay_template_observation([self.row("a-en", "Approved")])
+		recategorised = c.relay_template_observation(
+			[self.row("a-en", "Approved", category="MARKETING", requested="UTILITY")]
+		)
+		self.assertIs(c.combine_template_observations(provider_none, local_ok), local_ok)
+		self.assertIs(c.combine_template_observations(provider_ok, local_ok), provider_ok)
+		self.assertIs(c.combine_template_observations(provider_ok, recategorised), recategorised)
+		empty = c.relay_template_observation([])
+		self.assertIs(c.combine_template_observations(provider_none, empty), provider_none)
+
+
 class TestReportAndDoctype(unittest.TestCase):
 	def test_the_doctype_select_lists_exactly_the_dimensions(self):
 		fields = {f["fieldname"]: f for f in json.loads(DOCTYPE.read_text())["fields"]}

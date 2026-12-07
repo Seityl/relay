@@ -256,6 +256,17 @@ class TestRefresh(CapabilityTestCase):
 		report = service.capability_report(self.account.name)
 		self.assertEqual([r["dimension"] for r in report], list(c.DIMENSIONS))
 
+	def test_an_approved_template_relay_polled_is_not_reported_as_none_found(self):
+		# #47: the account-wide list knows none of relay's templates, but relay's
+		# per-template poll has one Approved.
+		empty = (200, {"contents": [], "meta": {**META, "key": "contents"}})
+		self.refresh(TwilioFake(fail={"/v2/ContentAndApprovals": empty}))
+
+		template = self.row(c.TEMPLATE)
+		self.assertEqual(template.status, c.OK)
+		self.assertNotIn("No WhatsApp templates found", template.detail)
+		self.assertIn("1 Approved", template.detail)
+
 	def test_profile_type_is_re_read_on_every_refresh(self):
 		self.refresh()
 		self.assertEqual(self.row(c.IDENTITY).profile_type, "individual")

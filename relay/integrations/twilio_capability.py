@@ -75,7 +75,8 @@ class TwilioCapabilityReader:
 
 		try:
 			contents = self._get_all(CONTENT_AND_APPROVALS, "contents")
-			found.append(rules.twilio_template_observation(contents, self._known_content_sids() or None))
+			provider = rules.twilio_template_observation(contents, self._known_content_sids() or None)
+			found.append(rules.combine_template_observations(provider, self._local_template_observation()))
 			answered = True
 		except _ReadFailed as e:
 			refused = refused or e.is_auth_refusal
@@ -154,6 +155,14 @@ class TwilioCapabilityReader:
 			except _ReadFailed:
 				continue
 		return tuple(t for t in types if t)
+
+	def _local_template_observation(self):
+		"""What relay's own per-template poll holds (#47): it fills in when the
+		account-wide list finds none of relay's templates, and it alone knows
+		what category relay asked for."""
+		from relay.integrations.template_status import local_template_observation
+
+		return local_template_observation(self.adapter.account.name)
 
 	def _known_content_sids(self) -> set:
 		return (

@@ -65,10 +65,12 @@ from relay.compliance.capability.profiles import (
 from relay.compliance.capability.provider_state import (
 	SENDER_ONLINE,
 	SENDER_STATUSES,
+	combine_template_observations,
 	documented_media,
 	documented_throughput,
 	meta_phone_observations,
 	parse_messaging_limit,
+	relay_template_observation,
 	twilio_sender_observations,
 	twilio_template_observation,
 )
@@ -183,6 +185,7 @@ __all__ = [
 	"TemplateState",
 	"TrustHubProfile",
 	"check_media",
+	"combine_template_observations",
 	"decide",
 	"documented_media",
 	"documented_throughput",
@@ -198,6 +201,7 @@ __all__ = [
 	"parse_messaging_limit",
 	"profile_type_of",
 	"reason_text",
+	"relay_template_observation",
 	"summarize",
 	"twilio_sender_observations",
 	"twilio_template_observation",
