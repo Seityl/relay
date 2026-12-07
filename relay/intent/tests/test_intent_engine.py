@@ -6,10 +6,8 @@
 import unittest
 from types import SimpleNamespace
 
-from relay.intent.engine import (
-	_detect_intent_from_text,
-	_rule_matches,
-)
+from relay.intent.engine import _rule_matches
+from relay.intent.keywords import detect_intent as _detect_intent_from_text
 
 
 class TestIntentDetection(unittest.TestCase):

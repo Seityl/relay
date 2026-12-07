@@ -15,7 +15,8 @@ from typing import Any
 import frappe
 from frappe.utils.safe_exec import get_safe_globals, safe_exec
 
-from relay.compliance.consent import process_opt_in, process_stop_request
+from relay.compliance.consent import record_inbound_consent
+from relay.intent.keywords import OPT_IN, OPT_OUT, consent_event_for, detect_intent
 from relay.relay.doctype.relay_message.relay_message import send_message
 
 
@@ -31,96 +32,34 @@ class IntentResult:
 	actions: dict = field(default_factory=dict)
 
 
-STOP_KEYWORDS = {
-	"stop",
-	"unsubscribe",
-	"cancel",
-	"opt out",
-	"opt-out",
-	"dont message",
-	"don't message",
-	"no more messages",
-}
-
-START_KEYWORDS = {
-	"start",
-	"subscribe",
-	"opt in",
-	"opt-in",
-	"resubscribe",
-}
-
-HELP_KEYWORDS = {
-	"help",
-	"support",
-	"assistance",
-	"contact",
-}
-
-REFILL_KEYWORDS = {
-	"refill",
-	"renew",
-	"repeat prescription",
-	"more medication",
-	"need more",
-}
-
-PRESCRIPTION_KEYWORDS = {
-	"prescription",
-	"script",
-	"rx",
-	"doctor said",
-	"my meds",
-	"medication",
-}
-
-DELIVERY_KEYWORDS = {
-	"delivery",
-	"where is my order",
-	"track",
-	"shipping",
-	"driver",
-	"delivered",
-}
-
-GREETING_KEYWORDS = {
-	"hi",
-	"hello",
-	"hey",
-	"good morning",
-	"good afternoon",
-	"good evening",
-}
-
-COMPLAINT_KEYWORDS = {
-	"complaint",
-	"bad",
-	"terrible",
-	"wrong",
-	"missing",
-	"not working",
-	"unhappy",
-	"frustrated",
-}
-
-INTENT_KEYWORDS = {
-	"Stop": STOP_KEYWORDS,
-	"Start": START_KEYWORDS,
-	"Help": HELP_KEYWORDS,
-	"Refill": REFILL_KEYWORDS,
-	"Prescription": PRESCRIPTION_KEYWORDS,
-	"Delivery": DELIVERY_KEYWORDS,
-	"Greeting": GREETING_KEYWORDS,
-	"Complaint": COMPLAINT_KEYWORDS,
-}
-
-
 def classify_message(message_doc, thread_doc=None, contact_doc=None) -> IntentResult:
-	"""Classify an inbound message and execute the matching auto-reply rule."""
+	"""Record consent, then classify an inbound message and execute the matching rule.
+
+	Consent is core compliance, not a rule (operator ruling 2026-12-07, #50):
+	an inbound STOP is ALWAYS recorded as an opt-out and START as an opt-in,
+	whether or not any rule is enabled or matches, and whether or not an
+	integration claimed the message. The ordering is the one the Start and
+	Stop rules used to apply: the opt-in lands before any rule, so a welcome
+	reply is not refused by the consent check, and the opt-out lands after
+	the rules -- in a `finally`, so a rule that raises cannot lose it -- so
+	the goodbye can still be queued.
+	"""
 	thread_doc = thread_doc or _get_thread(message_doc.thread)
 	contact_doc = contact_doc or _get_contact(message_doc.contact)
 
-	detected_intent = _detect_intent_from_text(message_doc.message_body or "")
+	consent_event = consent_event_for(message_doc.message_body or "")
+	if consent_event == OPT_IN and contact_doc:
+		record_inbound_consent(OPT_IN, contact_doc, message_doc)
+	try:
+		return _apply_rules(message_doc, thread_doc, contact_doc)
+	finally:
+		if consent_event == OPT_OUT and contact_doc:
+			record_inbound_consent(OPT_OUT, contact_doc, message_doc)
+
+
+def _apply_rules(message_doc, thread_doc, contact_doc) -> IntentResult:
+	"""Run the first matching enabled rule (or the fallback) for an inbound message."""
+	detected_intent = detect_intent(message_doc.message_body or "")
 
 	# Do not auto-respond to blocked contacts unless they are trying to opt back in.
 	if contact_doc and contact_doc.is_blocked and detected_intent != "Start":
@@ -217,19 +156,6 @@ def _get_active_rules(account_name: str):
 	)
 
 
-def _detect_intent_from_text(text: str) -> str:
-	"""Best-effort intent detection from message text."""
-	lower = text.lower()
-	scores = {}
-	for intent, keywords in INTENT_KEYWORDS.items():
-		scores[intent] = sum(1 for kw in keywords if kw in lower)
-
-	if not scores or max(scores.values()) == 0:
-		return "Question" if "?" in text else "Other"
-
-	return max(scores, key=scores.get)
-
-
 def _rule_matches(rule, message_doc, thread_doc, contact_doc, detected_intent: str) -> bool:
 	"""Check if a rule matches the inbound message."""
 	if rule.fallback_when_no_match:
@@ -265,18 +191,11 @@ def _execute_rule(rule, message_doc, thread_doc, contact_doc) -> IntentResult:
 	"""Execute the actions and response defined by a rule."""
 	result = IntentResult(rule_name=rule.name, intent=rule.intent or "", matched=True)
 
-	account = message_doc.account if message_doc else ""
-	channel = ""
-	if account:
-		try:
-			channel = frappe.db.get_value("Relay Account", account, "channel") or ""
-		except Exception:
-			channel = ""
-
-	# Opt-in must be applied before the welcome response is sent, otherwise the
-	# consent check on outbound messages would block it.
-	if rule.intent == "Start":
-		process_opt_in(contact_doc, channel=channel, account=account, message_doc=message_doc)
+	# Consent is NOT this rule's to apply (#50): classify_message records the
+	# opt-in before any rule runs and the opt-out after, for every STOP/START
+	# whether or not a rule is enabled. The Stop and Start rules only send the
+	# confirmation and apply their thread actions -- recording here as well
+	# would log the consent change twice.
 
 	# Apply thread-level actions (status, assignment, tags)
 	if thread_doc:
@@ -323,11 +242,6 @@ def _execute_rule(rule, message_doc, thread_doc, contact_doc) -> IntentResult:
 		)
 		result.response_sent = response.get("success", False)
 		result.response_message_id = response.get("message_id", "")
-
-	# Opt-out is applied after the goodbye response so the final confirmation
-	# can still be delivered.
-	if rule.intent == "Stop":
-		process_stop_request(contact_doc, channel=channel, account=account, message_doc=message_doc)
 
 	result.actions = {
 		"status": rule.set_thread_status,
