@@ -154,7 +154,7 @@ doc_events = {
 		"on_submit": "relay.scheduler.notification_engine.run_doc_event_notification",
 		"on_cancel": "relay.scheduler.notification_engine.run_doc_event_notification",
 		"after_delete": "relay.scheduler.notification_engine.run_doc_event_notification",
-	}
+	},
 }
 
 # Scheduled Tasks
@@ -277,10 +277,11 @@ after_request = ["relay.version.add_version_header"]
 # Automatically update python controller files with type annotations for this app.
 # export_python_type_annotations = True
 
+# Purged by core Log Settings through each controller's clear_old_logs (#42). Relay Consent Log
+# and Relay Message are kept permanently and are never listed here.
 default_log_clearing_doctypes = {
 	"Relay Webhook Log": 30,
 	"Relay Outbound Queue": 30,
-	"Relay Consent Log": 90,
 }
 
 # Translation
