@@ -5,10 +5,16 @@
 
 import frappe
 
+# Every rule ships disabled (operator ruling 2026-12-07, #50): each pharmacy
+# enables and edits the ones it wants. Live, an inbound WhatsApp "hello"
+# auto-queued this Greeting reply before anyone had approved it.
+# relay.patches.disable_default_auto_reply_rules compares rows against this
+# constant to find the ones nobody has edited -- change wording here and the
+# patch no longer recognises the old wording as a default.
 DEFAULT_AUTO_REPLY_RULES = [
 	{
 		"rule_name": "Stop / Unsubscribe",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 10,
 		"match_type": "Intent",
 		"intent": "Stop",
@@ -19,7 +25,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Start / Resubscribe",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 20,
 		"match_type": "Intent",
 		"intent": "Start",
@@ -30,7 +36,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Greeting",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 100,
 		"match_type": "Intent",
 		"intent": "Greeting",
@@ -41,7 +47,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Refill Request",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 110,
 		"match_type": "Intent",
 		"intent": "Refill",
@@ -52,7 +58,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Prescription Question",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 120,
 		"match_type": "Intent",
 		"intent": "Prescription",
@@ -63,7 +69,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Delivery Tracking",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 130,
 		"match_type": "Intent",
 		"intent": "Delivery",
@@ -74,7 +80,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Help Request",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 140,
 		"match_type": "Intent",
 		"intent": "Help",
@@ -85,7 +91,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Complaint / Issue",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 150,
 		"match_type": "Intent",
 		"intent": "Complaint",
@@ -96,7 +102,7 @@ DEFAULT_AUTO_REPLY_RULES = [
 	},
 	{
 		"rule_name": "Fallback",
-		"enabled": 1,
+		"enabled": 0,
 		"priority": 1000,
 		"match_type": "Always",
 		"response_type": "Freeform",
@@ -172,7 +178,7 @@ def create_roles():
 
 
 def seed_default_auto_reply_rules():
-	"""Create default auto-reply rules when none exist."""
+	"""Create the default auto-reply rules that do not exist yet, all disabled."""
 	for rule_data in DEFAULT_AUTO_REPLY_RULES:
 		if not frappe.db.exists("Relay Auto Reply Rule", rule_data["rule_name"]):
 			frappe.get_doc({"doctype": "Relay Auto Reply Rule", **rule_data}).insert(ignore_permissions=True)
