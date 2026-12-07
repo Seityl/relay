@@ -29,6 +29,10 @@ class TestSessionWindow(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		# Email and Meta ship disabled (WhatsApp only, #46); these tests are
+		# about how an enabled channel of that kind behaves.
+		for channel in ("Email", "Meta Cloud API"):
+			frappe.db.set_value("Relay Channel", channel, "enabled", 1)
 
 		cls.contact = frappe.get_doc(
 			{
@@ -178,18 +182,15 @@ class TestSessionWindow(IntegrationTestCase):
 		self.assertTrue(result["success"])
 		self.assertEqual(self._outgoing_messages(), 1)
 
-	def test_an_interactive_send_is_not_window_checked(self):
-		"""#7 scopes the pre-queue check to freeform messages.
-
-		An interactive send outside the window is refused by the provider
-		(63016 / 131047) and lands Refused through the adapter signal, not
-		here. This test pins that boundary so widening it is a decision.
+	def test_an_interactive_send_is_window_checked(self):
+		"""#46 widens #7's boundary on purpose: an interactive message is a
+		session message, so can_send refuses it outside the window before it
+		is queued instead of letting the provider refuse it (63016 / 131047).
 		"""
 		self._thread(self.twilio_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
-		result = self._send(self.twilio_account, interactive_payload={"type": "button", "body": "pick one"})
-
-		self.assertTrue(result["success"])
+		with self.assertRaises(PermanentRejection):
+			self._send(self.twilio_account, interactive_payload={"type": "button", "body": "pick one"})
 
 	def test_the_window_does_not_bind_email(self):
 		"""The window is a WhatsApp rule; an Email channel has none."""

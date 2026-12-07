@@ -61,6 +61,10 @@ class TestRuleExecution(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		# Email and Meta ship disabled (WhatsApp only, #46); these tests are
+		# about how an enabled channel of that kind behaves.
+		for channel in ("Email", "Meta Cloud API"):
+			frappe.db.set_value("Relay Channel", channel, "enabled", 1)
 
 		cls.contact = frappe.get_doc(
 			{

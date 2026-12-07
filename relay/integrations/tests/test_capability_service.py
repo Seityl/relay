@@ -514,7 +514,7 @@ class TestLiveCheckGuards(CapabilityTestCase):
 			self.assertRaises(
 				frappe.ValidationError, service.live_whatsapp_check, self.account.name, PHONE_A, "SEND-ONE"
 			)
-			with patch.object(frappe.flags, "in_test", False):
+			with patch.dict(frappe.flags, {"in_test": False}):
 				self.assertRaises(
 					frappe.ValidationError, service.live_whatsapp_check, self.account.name, PHONE_A
 				)
