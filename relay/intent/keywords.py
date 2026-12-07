@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Jeriel Francis (trading as Seityl) and contributors
 # For license information, please see license.txt
 
-"""Intent keywords and detection -- pure, no framework imports (#50, #54).
+"""Intent keywords and detection -- pure, no framework imports (#50, #54, #52).
 
 The single source of truth for what an inbound message's text means,
 including whether it is an opt-out or an opt-in. The rule engine matches
@@ -14,9 +14,17 @@ trimmed, lowercased, with surrounding punctuation and whitespace ignored,
 must BE a keyword. "STOP", " stop. " and "Stop!" opt out; "don't stop my
 refill" and "cancel my appointment" are ordinary messages for staff. Every
 other intent keeps substring keyword scoring.
+
+Which other intents exist, and their keywords, is NOT this module's to know
+(#52): they are Relay Intent rows -- relay's generic ones and whatever a
+consuming app ships as fixtures -- loaded by relay.intent.registry and passed
+in. Stop and Start are the exception, deliberately: consent is compliance,
+decided here in code, never data.
 """
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 
 #: Relay Consent Log event types.
 OPT_OUT = "Opt-Out"
@@ -50,75 +58,35 @@ START_KEYWORDS = {
 	"opt-in",
 }
 
-HELP_KEYWORDS = {
-	"help",
-	"support",
-	"assistance",
-	"contact",
-}
-
-REFILL_KEYWORDS = {
-	"refill",
-	"renew",
-	"repeat prescription",
-	"more medication",
-	"need more",
-}
-
-PRESCRIPTION_KEYWORDS = {
-	"prescription",
-	"script",
-	"rx",
-	"doctor said",
-	"my meds",
-	"medication",
-}
-
-DELIVERY_KEYWORDS = {
-	"delivery",
-	"where is my order",
-	"track",
-	"shipping",
-	"driver",
-	"delivered",
-}
-
-GREETING_KEYWORDS = {
-	"hi",
-	"hello",
-	"hey",
-	"good morning",
-	"good afternoon",
-	"good evening",
-}
-
-COMPLAINT_KEYWORDS = {
-	"complaint",
-	"bad",
-	"terrible",
-	"wrong",
-	"missing",
-	"not working",
-	"unhappy",
-	"frustrated",
-}
-
-#: Substring-scored intents. Stop and Start are not here: they are
-#: whole-message only, decided by `consent_event_for`.
-INTENT_KEYWORDS = {
-	"Help": HELP_KEYWORDS,
-	"Refill": REFILL_KEYWORDS,
-	"Prescription": PRESCRIPTION_KEYWORDS,
-	"Delivery": DELIVERY_KEYWORDS,
-	"Greeting": GREETING_KEYWORDS,
-	"Complaint": COMPLAINT_KEYWORDS,
-}
-
 #: The intent each consent event classifies as.
 INTENT_FOR_CONSENT_EVENT = {OPT_OUT: "Stop", OPT_IN: "Start"}
+#: Intents decided only by `consent_event_for`; injected keywords never reach them.
+CONSENT_INTENTS = frozenset(INTENT_FOR_CONSENT_EVENT.values())
+#: What a message with no keyword match classifies as.
+QUESTION = "Question"
+OTHER = "Other"
 
 _SURROUNDING_NOISE = re.compile(r"^[\W_]+|[\W_]+$")
 _INNER_WHITESPACE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True)
+class IntentSpec:
+	"""One substring-scored intent: its name, lowercased keywords and tie-break priority."""
+
+	name: str
+	keywords: tuple[str, ...] = ()
+	priority: int = 0
+
+
+def parse_keywords(text: str | None) -> tuple[str, ...]:
+	"""Keywords stored one per line -> trimmed, lowercased, blank-free, unique, in order."""
+	seen = []
+	for line in (text or "").splitlines():
+		keyword = _INNER_WHITESPACE.sub(" ", line.strip().lower())
+		if keyword and keyword not in seen:
+			seen.append(keyword)
+	return tuple(seen)
 
 
 def whole_message(text: str) -> str:
@@ -137,13 +105,15 @@ def consent_event_for(text: str) -> str:
 	return ""
 
 
-def detect_intent(text: str) -> str:
+def detect_intent(text: str, intents: Iterable[IntentSpec]) -> str:
 	"""Best-effort intent detection from message text.
 
 	Stop and Start are exactly `consent_event_for` (whole message). Every other
-	intent scores one per keyword found as a SUBSTRING of the lowered text; the
-	highest score wins and a tie goes to the intent listed first in
-	INTENT_KEYWORDS. No keyword: "Question" if the text has a "?", else "Other".
+	intent in `intents` scores one per keyword found as a SUBSTRING of the
+	lowered text; the highest score wins and a tie goes to the LOWEST
+	priority number, then the name. An intent named Stop or Start in
+	`intents` is ignored. No keyword: "Question" if the text has a "?", else
+	"Other".
 	"""
 	event = consent_event_for(text)
 	if event:
@@ -151,9 +121,13 @@ def detect_intent(text: str) -> str:
 
 	text = text or ""
 	lower = text.lower()
-	scores = {
-		intent: sum(1 for kw in keywords if kw in lower) for intent, keywords in INTENT_KEYWORDS.items()
-	}
-	if not scores or max(scores.values()) == 0:
-		return "Question" if "?" in text else "Other"
-	return max(scores, key=scores.get)
+	best = None
+	for spec in intents:
+		if spec.name in CONSENT_INTENTS:
+			continue
+		score = sum(1 for kw in spec.keywords if kw in lower)
+		if score and (best is None or (-score, spec.priority, spec.name) < best[0]):
+			best = ((-score, spec.priority, spec.name), spec.name)
+	if best is None:
+		return QUESTION if "?" in text else OTHER
+	return best[1]

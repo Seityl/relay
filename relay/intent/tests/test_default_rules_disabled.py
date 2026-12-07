@@ -79,6 +79,36 @@ class TestDefaultRulesDisabled(IntegrationTestCase):
 		)
 		self.assertEqual(enabled, [], f"the seeder enabled rules nobody approved: {enabled}")
 
+	def test_the_seeder_seeds_only_generic_rules(self):
+		"""#52: a consuming app seeds its own rules; relay's are generic."""
+		self.assertEqual(
+			sorted(SEEDED),
+			sorted(
+				[
+					"Stop / Unsubscribe",
+					"Start / Resubscribe",
+					"Greeting",
+					"Help Request",
+					"Complaint / Issue",
+					"Fallback",
+				]
+			),
+		)
+
+	def test_the_seeder_syncs_relay_s_intents_before_linking_rules_to_them(self):
+		"""#52: install runs after_install BEFORE sync_fixtures, so the seeder
+		syncs relay's own fixtures first -- otherwise a rule's intent Link
+		points at a row that does not exist yet."""
+		calls = []
+		with patch(
+			"relay.install.install.sync_fixtures", side_effect=lambda app: calls.append(("sync", app))
+		):
+			_fresh_seed()
+		self.assertEqual(calls, [("sync", "relay")])
+		for rule in DEFAULT_AUTO_REPLY_RULES:
+			if rule.get("intent"):
+				self.assertTrue(frappe.db.exists("Relay Intent", rule["intent"]), rule["intent"])
+
 	# --- (b) a fresh seed replies to nothing ------------------------------
 
 	def test_a_greeting_on_a_fresh_seed_queues_no_reply(self):
@@ -124,9 +154,9 @@ class TestDefaultRulesDisabled(IntegrationTestCase):
 	def test_the_patch_disables_unedited_rules_and_leaves_edited_ones(self):
 		_fresh_seed()
 		frappe.db.set_value("Relay Auto Reply Rule", "Greeting", "enabled", 1)
-		edited = frappe.get_doc("Relay Auto Reply Rule", "Refill Request")
+		edited = frappe.get_doc("Relay Auto Reply Rule", "Complaint / Issue")
 		edited.enabled = 1
-		edited.response_body = "Our own refill wording."
+		edited.response_body = "Our own complaint wording."
 		edited.save(ignore_permissions=True)
 		# An edit to a field the seed does not set is still an edit.
 		frappe.db.set_value("Relay Auto Reply Rule", "Help Request", {"enabled": 1, "keywords": "assist"})
@@ -136,11 +166,11 @@ class TestDefaultRulesDisabled(IntegrationTestCase):
 		disable_default_auto_reply_rules.execute()
 
 		self.assertEqual(after_first["Greeting"], 0, "an unedited seeded rule was left enabled")
-		self.assertEqual(after_first["Refill Request"], 1, "a rule the pharmacy edited was disabled")
+		self.assertEqual(after_first["Complaint / Issue"], 1, "a rule the site edited was disabled")
 		self.assertEqual(after_first["Help Request"], 1, "a rule with an added keyword was disabled")
 		self.assertEqual(
-			frappe.db.get_value("Relay Auto Reply Rule", "Refill Request", "response_body"),
-			"Our own refill wording.",
+			frappe.db.get_value("Relay Auto Reply Rule", "Complaint / Issue", "response_body"),
+			"Our own complaint wording.",
 		)
 		self.assertEqual(self._enabled_map(), after_first, "running the patch twice changed something")
 

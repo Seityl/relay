@@ -3,21 +3,24 @@
 
 """Disable the install-seeded auto-reply rules nobody has edited (#50).
 
-Operator ruling 2026-12-07: the seeded rules ship disabled and each pharmacy
+Operator ruling 2026-12-07: the seeded rules ship disabled and each site
 enables and edits the ones it wants. The install now seeds them disabled;
 this brings existing sites in line.
 
 A rule is disabled only when it is still enabled AND every content field
 still equals what the install seeded -- every field the seed sets, and every
 field it leaves empty (a keyword or condition an operator added is an edit).
-A rule a pharmacy has edited is its own and is left alone, enabled or not.
+A rule a site has edited is its own and is left alone, enabled or not.
 
 This changes default behaviour on any site that relied on the unedited
 seeded replies, including the Stop goodbye and the opt-out it triggers
 (the engine applies the opt-out only when the Stop rule matches).
 
 Frappe records the patch in Patch Log and runs it once per site; a fresh
-install marks it run (the seed is already disabled there). Re-running it by
+install marks it run (the seed is already disabled there). Since #52 the
+seed holds only relay's generic rules: a site that never ran this patch
+would leave the domain rules relay used to seed (now an app's to seed)
+as they are -- every existing site ran it before #52 (Patch Log). Re-running it by
 hand is harmless: a rule it disabled is no longer enabled, so it is skipped.
 """
 

@@ -52,11 +52,17 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime
 
+from relay.intent import registry
 from relay.intent.engine import classify_message
 
 ACCOUNT = "Rule Execution Test Account"
-#: Seeded rules (relay.install.install.DEFAULT_AUTO_REPLY_RULES) these tests rely on.
-ENABLED_FOR_THESE_TESTS = ("Stop / Unsubscribe", "Greeting", "Refill Request", "Fallback")
+#: A consuming app's intent and rule, as rxflow ships Refill (#52): relay
+#: itself knows no such intent, so the test registers one.
+TEST_INTENT = "_Test Reorder"
+TEST_RULE = "_Test Reorder Request"
+#: Seeded rules (relay.install.install.DEFAULT_AUTO_REPLY_RULES) and the test
+#: rule these tests rely on.
+ENABLED_FOR_THESE_TESTS = ("Stop / Unsubscribe", "Greeting", TEST_RULE, "Fallback")
 
 
 class TestRuleExecution(IntegrationTestCase):
@@ -89,6 +95,26 @@ class TestRuleExecution(IntegrationTestCase):
 				"status": "Active",
 				# An existing channel, so this is app configuration not test data.
 				"channel": "Email",
+			}
+		).insert(ignore_permissions=True)
+
+		# Rolled back with the class; the registry cache is not, so clear it.
+		cls.addClassCleanup(registry.clear_cache)
+		frappe.get_doc(
+			{"doctype": "Relay Intent", "intent_name": TEST_INTENT, "keywords": "refill", "priority": 20}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Relay Auto Reply Rule",
+				"rule_name": TEST_RULE,
+				"enabled": 0,
+				"priority": 110,
+				"match_type": "Intent",
+				"intent": TEST_INTENT,
+				"response_type": "Freeform",
+				"response_body": "A team member will review your request shortly.",
+				"set_thread_status": "Awaiting Agent",
+				"add_tags": "refill",
 			}
 		).insert(ignore_permissions=True)
 
@@ -394,7 +420,7 @@ class TestRuleExecution(IntegrationTestCase):
 
 	def test_an_unclaimed_message_still_gets_its_rule(self):
 		"""#25 PIN, the negative control: without a claim nothing changes --
-		the Refill rule replies, moves the thread to Awaiting Agent and
+		the reorder rule replies, moves the thread to Awaiting Agent and
 		tags it, exactly as before the claim contract existed. If this
 		fails, the gate over-fired and standalone relay regressed.
 		"""
@@ -557,7 +583,7 @@ class TestRuleExecution(IntegrationTestCase):
 				"enabled": 1,
 				"priority": 90,
 				"match_type": "Intent",
-				"intent": "Refill",
+				"intent": TEST_INTENT,
 				"response_type": "Template",
 				"template": template.name,
 				"set_thread_status": "Closed",

@@ -36,6 +36,60 @@ APPROVED_BODIES = {
 	"prescription_ready": "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}. Reply to this message if you have any questions.",
 }  # fmt: skip
 
+_NAME = ("customer_name", "Ann")
+_RX = ("prescription", "RX-2026-00012")
+
+#: The six definitions rxflow ships (they lived in relay until #52), as test
+#: data for relay's generic draft seeder: real, operator-approved wording.
+DEFINITIONS = [
+	{
+		"template_name": "prescription_receipt",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["prescription_receipt"],
+		"parameters": seed.params(_NAME, _RX, ("amount_paid", "EC$45.00")),
+	},
+	{
+		"template_name": "refill_reminder",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["refill_reminder"],
+		"parameters": seed.params(_NAME, _RX, ("due_date", "14 December 2026")),
+	},
+	{
+		"template_name": "payment_request",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["payment_request"],
+		"parameters": seed.params(
+			_NAME, _RX, ("payment_path", "checkout/order-pay/1234/?pay_for_order=true&key=wc_order_abc123")
+		),
+		"buttons": [
+			{
+				"button_label": "Pay now",
+				"button_type": "Visit Website",
+				"url_type": "Dynamic",
+				"website_url": wt.PLACEHOLDER_URL_BASE + "/{{3}}",
+			}
+		],
+	},
+	{
+		"template_name": "delivery_update",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["delivery_update"],
+		"parameters": seed.params(_NAME, _RX, ("update", "it is on its way")),
+	},
+	{
+		"template_name": "prescription_not_filled",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["prescription_not_filled"],
+		"parameters": seed.params(_NAME, _RX),
+	},
+	{
+		"template_name": "prescription_ready",
+		"category": "UTILITY",
+		"body_text": APPROVED_BODIES["prescription_ready"],
+		"parameters": seed.params(_NAME, _RX, ("location", "Roseau Branch")),
+	},
+]
+
 #: T6 as first worded; refused because it ends on a variable (operator re-ruled it).
 OLD_T6_BODY = "Hi {{1}}, prescription {{2}} is ready for collection at {{3}}."
 
@@ -411,17 +465,21 @@ class TestEndpoints(_Base):
 
 
 class TestTheSixApprovedTemplates(_Base):
-	def test_the_seed_uses_the_approved_wording_verbatim(self):
-		self.assertEqual({t["template_name"]: t["body_text"] for t in seed.APPROVED}, APPROVED_BODIES)
-		self.assertTrue(all(t["category"] == "UTILITY" for t in seed.APPROVED))
+	def test_the_seeder_holds_no_definitions_of_its_own(self):
+		"""#52: the definitions are the consuming app's; relay seeds what it is given."""
+		self.assertFalse(hasattr(seed, "APPROVED"))
+		self.assertFalse(hasattr(seed, "create_approved_drafts"))
+		self.assertEqual(
+			seed.create_drafts([], channel=CHANNEL), {"created": [], "updated": [], "existing": []}
+		)
 
 	def test_the_seed_creates_six_drafts_without_calling_anyone_and_twice_is_harmless(self):
 		for name in APPROVED_BODIES:
 			if frappe.db.exists("Relay Template", f"{name}-en"):
 				frappe.delete_doc("Relay Template", f"{name}-en", force=True, ignore_permissions=True)
 
-		first = seed.create_approved_drafts(channel=CHANNEL)
-		second = seed.create_approved_drafts(channel=CHANNEL)
+		first = seed.create_drafts(DEFINITIONS, channel=CHANNEL)
+		second = seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 
 		self.assertEqual(sorted(first["created"]), sorted(f"{n}-en" for n in APPROVED_BODIES))
 		self.assertEqual(second["created"], [])
@@ -433,7 +491,7 @@ class TestTheSixApprovedTemplates(_Base):
 			self.assertTrue(all(p.sample_value for p in doc.parameters), name)
 
 	def test_each_approved_template_is_checked_against_the_rules(self):
-		seed.create_approved_drafts(channel=CHANNEL)
+		seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 		found = {name: template_submission.problems_for(f"{name}-en") for name in APPROVED_BODIES}
 
 		for name in (
@@ -467,7 +525,7 @@ class TestTheSixApprovedTemplates(_Base):
 		name = "prescription_ready-en"
 		if frappe.db.exists("Relay Template", name):
 			frappe.delete_doc("Relay Template", name, force=True, ignore_permissions=True)
-		seed.create_approved_drafts(channel=CHANNEL)
+		seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 		frappe.db.set_value(
 			"Relay Template",
 			name,
@@ -478,7 +536,7 @@ class TestTheSixApprovedTemplates(_Base):
 	def test_the_seed_brings_a_draft_up_to_the_approved_wording(self):
 		name = self._seeded_with_old_t6("Draft")
 
-		result = seed.create_approved_drafts(channel=CHANNEL)
+		result = seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 
 		self.assertIn(name, result["updated"])
 		stored = frappe.db.get_value("Relay Template", name, ["body_text", "status"], as_dict=True)
@@ -490,7 +548,7 @@ class TestTheSixApprovedTemplates(_Base):
 			name = self._seeded_with_old_t6(status, SID)
 			modified = frappe.db.get_value("Relay Template", name, "modified")
 
-			result = seed.create_approved_drafts(channel=CHANNEL)
+			result = seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 
 			self.assertNotIn(name, result["updated"], status)
 			self.assertIn(name, result["existing"], status)
@@ -506,7 +564,7 @@ class TestTheSixApprovedTemplates(_Base):
 		# ContentSid (approval refused after create) keeps its wording.
 		name = self._seeded_with_old_t6("Draft", SID)
 
-		result = seed.create_approved_drafts(channel=CHANNEL)
+		result = seed.create_drafts(DEFINITIONS, channel=CHANNEL)
 
 		self.assertNotIn(name, result["updated"])
 		self.assertEqual(frappe.db.get_value("Relay Template", name, "body_text"), OLD_T6_BODY)

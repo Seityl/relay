@@ -7,11 +7,26 @@ import unittest
 from types import SimpleNamespace
 
 from relay.intent.engine import _rule_matches
-from relay.intent.keywords import detect_intent as _detect_intent_from_text
+from relay.intent.keywords import IntentSpec, detect_intent, parse_keywords
+
+#: A consuming app's intents, injected exactly as the registry would pass them
+#: (#52): relay itself knows none of these words.
+SPECS = (
+	IntentSpec("Help", parse_keywords("help\nsupport"), 10),
+	IntentSpec("Order Status", parse_keywords("order\nwhere is my"), 20),
+	IntentSpec("Booking", parse_keywords("book\nappointment"), 30),
+	IntentSpec("Greeting", parse_keywords("hi\nhello"), 50),
+	IntentSpec("Stop", (), 0),
+	IntentSpec("Start", (), 0),
+)
+
+
+def _detect_intent_from_text(text, intents=SPECS):
+	return detect_intent(text, intents)
 
 
 class TestIntentDetection(unittest.TestCase):
-	"""Pure-function tests for keyword / intent detection."""
+	"""Pure-function tests for keyword / intent detection, intents injected (#52)."""
 
 	def test_detect_stop(self):
 		self.assertEqual(_detect_intent_from_text("STOP"), "Stop")
@@ -19,18 +34,49 @@ class TestIntentDetection(unittest.TestCase):
 	def test_a_sentence_containing_stop_is_not_the_stop_intent(self):
 		"""#54: Stop/Start are whole-message only, for rules as for consent."""
 		self.assertEqual(_detect_intent_from_text("please stop messaging me"), "Other")
-		self.assertEqual(_detect_intent_from_text("don't stop my refill"), "Refill")
-		self.assertEqual(_detect_intent_from_text("cancel my appointment"), "Other")
-		self.assertEqual(_detect_intent_from_text("can I restart my order?"), "Question")
+		self.assertEqual(_detect_intent_from_text("don't stop my order"), "Order Status")
+		self.assertEqual(_detect_intent_from_text("cancel my plan"), "Other")
+		self.assertEqual(_detect_intent_from_text("can I restart my plan?"), "Question")
 
-	def test_detect_refill(self):
-		self.assertEqual(_detect_intent_from_text("I need a refill of my meds"), "Refill")
-
-	def test_detect_delivery(self):
-		self.assertEqual(_detect_intent_from_text("where is my delivery?"), "Delivery")
+	def test_detect_an_injected_intent(self):
+		self.assertEqual(_detect_intent_from_text("where is my order"), "Order Status")
+		self.assertEqual(_detect_intent_from_text("I want to book an appointment"), "Booking")
 
 	def test_detect_question(self):
 		self.assertEqual(_detect_intent_from_text("what are your opening hours?"), "Question")
+
+	def test_no_intents_injected_is_question_or_other(self):
+		self.assertEqual(detect_intent("where is my order", ()), "Other")
+		self.assertEqual(detect_intent("where is my order?", ()), "Question")
+		self.assertEqual(detect_intent("STOP", ()), "Stop", "consent never depends on injected intents")
+
+	def test_a_tie_goes_to_the_lower_priority_number(self):
+		"""The old dict order (Help, Refill, Prescription, Delivery, Greeting,
+		Complaint) is now `priority`; the order the intents arrive in is irrelevant."""
+		text = "hello, help with my order"  # one keyword each for Help, Order Status, Greeting
+		self.assertEqual(detect_intent(text, SPECS), "Help")
+		self.assertEqual(detect_intent(text, tuple(reversed(SPECS))), "Help")
+		reprioritised = (IntentSpec("Help", ("help",), 90), IntentSpec("Greeting", ("hello",), 5))
+		self.assertEqual(detect_intent(text, reprioritised), "Greeting")
+
+	def test_a_higher_score_beats_a_lower_priority_number(self):
+		self.assertEqual(detect_intent("where is my order, help", SPECS), "Order Status")
+
+	def test_an_injected_intent_cannot_capture_consent(self):
+		"""Stop and Start are decided in code: an injected keyword 'stop' on any
+		intent neither turns a sentence into Stop nor pre-empts a whole STOP."""
+		hostile = (
+			*SPECS,
+			IntentSpec("Order Status", ("stop", "start"), 1),
+			IntentSpec("Stop", ("order",), 0),
+		)
+		self.assertEqual(detect_intent("STOP", hostile), "Stop")
+		self.assertEqual(detect_intent("START", hostile), "Start")
+		self.assertNotEqual(detect_intent("my order", hostile), "Stop")
+
+	def test_parse_keywords_is_one_per_line_trimmed_lowered_and_unique(self):
+		self.assertEqual(parse_keywords("  Order \n\nwhere is MY\norder\n"), ("order", "where is my"))
+		self.assertEqual(parse_keywords(None), ())
 
 
 class TestRuleMatching(unittest.TestCase):
@@ -136,7 +182,7 @@ class TestConsentEventFor(unittest.TestCase):
 
 		for text in ("STOP", " stop. ", "don't stop my refill", "START", "can I start a refill", "QUIT"):
 			event = consent_event_for(text)
-			intent = detect_intent(text)
+			intent = detect_intent(text, SPECS)
 			self.assertEqual(event == OPT_OUT, intent == "Stop", text)
 			self.assertEqual(event == OPT_IN, intent == "Start", text)
 

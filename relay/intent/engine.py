@@ -17,6 +17,7 @@ from frappe.utils.safe_exec import get_safe_globals, safe_exec
 
 from relay.compliance.consent import record_inbound_consent
 from relay.intent.keywords import OPT_IN, OPT_OUT, consent_event_for, detect_intent
+from relay.intent.registry import get_intent_specs
 from relay.relay.doctype.relay_message.relay_message import send_message
 
 
@@ -59,7 +60,7 @@ def classify_message(message_doc, thread_doc=None, contact_doc=None) -> IntentRe
 
 def _apply_rules(message_doc, thread_doc, contact_doc) -> IntentResult:
 	"""Run the first matching enabled rule (or the fallback) for an inbound message."""
-	detected_intent = detect_intent(message_doc.message_body or "")
+	detected_intent = detect_intent(message_doc.message_body or "", get_intent_specs())
 
 	# Do not auto-respond to blocked contacts unless they are trying to opt back in.
 	if contact_doc and contact_doc.is_blocked and detected_intent != "Start":

@@ -26,21 +26,20 @@ REASONS = {
 	"approved: check the Auth Token, the Account SID, the region and the subaccount.",
 	"wa.sender.not_online": "The WhatsApp number is not online ({status}), so nothing can be sent from it.",
 	"wa.sender.missing": "Twilio has no WhatsApp sender {sender} on this account, so nothing can be sent from it.",
-	"wa.meta.unverified": "WhatsApp daily limit: {limit} new patient conversations per 24 hours until the "
-	"pharmacy completes Meta business verification.",
+	"wa.meta.unverified": "WhatsApp daily limit: {limit} new conversations per 24 hours until the "
+	"business completes Meta business verification.",
 	"wa.displayname.rejected": "WhatsApp display name was rejected by Meta. Sending is limited to 250 per "
 	"day and the number may be disconnected.",
-	"wa.outside_24h_window": "Patient hasn't messaged in 24 hours: only approved templates (e.g. "
-	"ready-for-pickup) can be sent.",
+	"wa.outside_24h_window": "This contact hasn't messaged in 24 hours: only approved templates can be sent.",
 	"wa.interactive_outside_24h_window": "This contact hasn't messaged in 24 hours: a list or button "
 	"message can only be sent inside the 24-hour window, and it cannot be sent as an approved template.",
 	"interactive.unsupported": "List and button messages are sent only on WhatsApp.",
-	"wa.limit.reached": "The WhatsApp daily limit of {limit} new patient conversations is used up for the "
-	"last 24 hours. Replies to patients who wrote in the last 24 hours still go.",
-	"consent.optout": "Patient opted out of messages.",
-	"consent.marketing_stop": "Patient stopped marketing messages.",
-	"consent.marketing_hold": "WhatsApp limits marketing to this patient; try again after {until}.",
-	"consent.opt_in_missing": "No opt-in is recorded for this patient, and this account requires one "
+	"wa.limit.reached": "The WhatsApp daily limit of {limit} new conversations is used up for the "
+	"last 24 hours. Replies to contacts who wrote in the last 24 hours still go.",
+	"consent.optout": "This contact opted out of messages.",
+	"consent.marketing_stop": "This contact stopped marketing messages.",
+	"consent.marketing_hold": "WhatsApp limits marketing to this contact; try again after {until}.",
+	"consent.opt_in_missing": "No opt-in is recorded for this contact, and this account requires one "
 	"before starting a conversation.",
 	"template.paused": "The template {name} is paused by WhatsApp for low quality.",
 	"template.disabled": "The template {name} is disabled by WhatsApp.",

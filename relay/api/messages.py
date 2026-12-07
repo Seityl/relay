@@ -4,6 +4,7 @@
 """Public REST API for the Relay app."""
 
 import frappe
+from frappe import _
 
 from relay.relay.doctype.relay_message.relay_message import send_message
 
@@ -55,18 +56,25 @@ def get_threads(
 	search: str = "",
 	status: str = "",
 	unread_only: bool = False,
-	prescription_only: bool = False,
+	reference_doctype: str = "",
 	limit: int = 50,
 	offset: int = 0,
 ) -> list[dict]:
-	"""Return conversation threads for the inbox."""
+	"""Return conversation threads for the inbox.
+
+	`reference_doctype` keeps only threads linked to a record of that DocType
+	(Relay Thread.reference_doctype/reference_name), whatever app owns it (#52).
+	Example: get_threads(reference_doctype="ToDo", unread_only=1)
+	"""
 	filters = {}
 	if status:
 		filters["status"] = status
 	if unread_only:
 		filters["unread_count"] = [">", 0]
-	if prescription_only:
-		filters["reference_doctype"] = "RxFlow Prescription"
+	if reference_doctype:
+		if not frappe.db.exists("DocType", reference_doctype):
+			frappe.throw(_("{0} is not a DocType").format(reference_doctype), frappe.ValidationError)
+		filters["reference_doctype"] = reference_doctype
 
 	threads = frappe.get_all(
 		"Relay Thread",
@@ -92,11 +100,15 @@ def get_threads(
 	for thread in threads:
 		contact = frappe.get_doc("Relay Contact", thread.contact)
 		primary = contact.get_primary_identifier()
-		thread["contact_name"] = contact.display_name or contact.profile_name or (
-			primary.identifier_value if primary else ""
+		thread["contact_name"] = (
+			contact.display_name or contact.profile_name or (primary.identifier_value if primary else "")
 		)
-		thread["phone_number"] = contact.get_identifier("Phone").identifier_value if contact.get_identifier("Phone") else None
-		thread["email"] = contact.get_identifier("Email").identifier_value if contact.get_identifier("Email") else None
+		thread["phone_number"] = (
+			contact.get_identifier("Phone").identifier_value if contact.get_identifier("Phone") else None
+		)
+		thread["email"] = (
+			contact.get_identifier("Email").identifier_value if contact.get_identifier("Email") else None
+		)
 		thread["last_message"] = _last_message_preview(thread.name)
 
 		if search_lower:
@@ -115,6 +127,22 @@ def get_threads(
 		results.append(thread)
 
 	return results
+
+
+@frappe.whitelist()
+def get_thread_reference_doctypes() -> list[str]:
+	"""The DocTypes the caller's readable threads are linked to, for the inbox filter (#52).
+
+	Example: get_thread_reference_doctypes() -> ["ToDo"]
+	"""
+	frappe.has_permission("Relay Thread", "read", throw=True)
+	return frappe.get_list(
+		"Relay Thread",
+		filters={"reference_doctype": ["is", "set"]},
+		pluck="reference_doctype",
+		distinct=True,
+		order_by="reference_doctype asc",
+	)
 
 
 @frappe.whitelist()

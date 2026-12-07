@@ -94,6 +94,10 @@ doctype_js = {
 # before_install = "relay.install.before_install"
 after_install = "relay.install.install.after_install"
 
+# Relay's own generic intents (#52). An app that uses relay ships its intents
+# the same way, filtered to its own app name; fixtures re-sync on every migrate.
+fixtures = [{"dt": "Relay Intent", "filters": [["app", "=", "relay"]]}]
+
 # Uninstallation
 # ------------
 

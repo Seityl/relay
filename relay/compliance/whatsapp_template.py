@@ -119,7 +119,7 @@ def _name_problems(name: str) -> list:
 	if not name or not _NAME.match(name):
 		found.append(
 			f"Template name '{name or ''}' must be lowercase letters, digits and underscores only "
-			"(for example 'prescription_ready')."
+			"(for example 'order_ready')."
 		)
 	if len(name or "") > NAME_MAX:
 		found.append(f"Template name is {len(name)} characters; WhatsApp allows at most {NAME_MAX}.")
@@ -181,7 +181,7 @@ def _button_problems(spec: TemplateSpec) -> list:
 		if url.startswith(PLACEHOLDER_URL_BASE):
 			found.append(
 				f"Button '{button.label}' still points at the placeholder store domain "
-				f"({PLACEHOLDER_URL_BASE}); set this pharmacy's own store domain before submitting."
+				f"({PLACEHOLDER_URL_BASE}); set the business's own store domain before submitting."
 			)
 		in_url = list(_VARIABLE.finditer(url))
 		if len(in_url) > 1:
