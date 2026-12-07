@@ -198,6 +198,64 @@ def twilio_template_observation(contents: list, known_sids: set | None = None) -
 	return Observation(TEMPLATE, WARNING, f"{summary}. None approved yet", provider_value=summary)
 
 
+#: Relay Template statuses that cannot be sent (relay_template.json).
+_NOT_SENDABLE = ("Rejected", "Paused", "Disabled")
+
+
+def relay_template_observation(rows: list) -> Observation:
+	"""The template dimension from relay's own Relay Templates (#47).
+
+	`rows` are the templates relay has submitted (they hold a provider id):
+	dicts of name, status, category and requested_category -- the category
+	relay asked for at submission. A category that differs from it is a
+	recategorisation by WhatsApp ("If you selected UTILITY... and WhatsApp
+	determined it should be MARKETING, the template is approved as
+	MARKETING":
+	https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization),
+	shown as a Warning so it is revisited rather than silently billed.
+	"""
+	if not rows:
+		return Observation(TEMPLATE, UNKNOWN, "No WhatsApp templates found", provider_value="0")
+	counts: dict[str, int] = {}
+	troubled, moved, moved_names = [], [], []
+	for row in rows:
+		status = row.get("status") or "Draft"
+		counts[status] = counts.get(status, 0) + 1
+		if status in _NOT_SENDABLE:
+			troubled.append(f"{row.get('name')}: {status}")
+		requested = (row.get("requested_category") or "").upper()
+		category = (row.get("category") or "").upper()
+		if requested and category and requested != category:
+			moved.append(f"{row.get('name')} {requested} -> {category}")
+			moved_names.append(row.get("name"))
+	summary = ", ".join(f"{n} {s}" for s, n in sorted(counts.items()))
+	notes = []
+	if troubled:
+		notes.append(f"Not sendable: {'; '.join(troubled)}")
+	if moved:
+		notes.append(f"Recategorised by WhatsApp: {'; '.join(moved)}")
+	facts = {"counts": counts, "recategorised": moved_names}
+	if notes:
+		return Observation(TEMPLATE, WARNING, f"{summary}. {'. '.join(notes)}", summary, facts=facts)
+	if counts.get("Approved"):
+		return Observation(TEMPLATE, OK, summary, provider_value=summary, facts=facts)
+	return Observation(TEMPLATE, WARNING, f"{summary}. None approved yet", summary, facts=facts)
+
+
+def combine_template_observations(provider: Observation, local: Observation) -> Observation:
+	"""Which template observation stands after a poll (#47).
+
+	The provider's account-wide list wins, except when it found nothing relay
+	knows about (relay's per-template poll then has the better answer) or
+	when relay saw a recategorisation the list does not show.
+	"""
+	if (local.facts or {}).get("recategorised"):
+		return local
+	if provider.status == UNKNOWN and local.status != UNKNOWN:
+		return local
+	return provider
+
+
 #: Meta phone-number `status` (connection) enum
 #: (https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/whatsapp-business-account-phone-number-api):
 #: "Business phone numbers must have a status of 'connected'".
