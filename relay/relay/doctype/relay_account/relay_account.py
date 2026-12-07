@@ -54,6 +54,19 @@ class RelayAccount(Document):
 		if problems:
 			frappe.throw("<br>".join(problems), title="Invalid Twilio credentials")
 
+	@property
+	def inbound_webhook_url(self) -> str:
+		"""The URL to paste into the Twilio sender's webhook (virtual field, #49).
+
+		Built by the same helper as the StatusCallback relay sends, so an
+		operator copies the encoded URL instead of hand-typing the account name.
+		"""
+		if not self.name or self.is_new() or self._provider() != "Twilio":
+			return ""
+		from relay.integrations.twilio_adapter import webhook_url
+
+		return webhook_url(self.name)
+
 	def get_access_token(self) -> str:
 		"""Return decrypted access token."""
 		return self.get_password("access_token")
