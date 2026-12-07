@@ -122,9 +122,7 @@ class BaseChannelAdapter(ABC):
 		"""Dispatch a queue entry and return the provider message id."""
 
 	@abstractmethod
-	def parse_inbound_webhook(
-		self, payload: dict, account_name: str | None = None
-	) -> InboundPayload:
+	def parse_inbound_webhook(self, payload: dict, account_name: str | None = None) -> InboundPayload:
 		"""Normalize a provider webhook payload into Relay dataclasses."""
 
 	def verify_webhook(self, request_args: dict) -> Response | None:
@@ -221,9 +219,7 @@ class BaseChannelAdapter(ABC):
 		"""
 		return None
 
-	def format_template(
-		self, template_doc, parameters: dict, recipient: NormalizedRecipient
-	) -> dict:
+	def format_template(self, template_doc, parameters: dict, recipient: NormalizedRecipient) -> dict:
 		"""Build provider-specific payload for a template message."""
 		return {}
 

@@ -123,9 +123,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 		else:
 			payload = self._build_freeform_payload(phone, queue_doc)
 
-		response = self._post(
-			f"{self.phone_id}/messages", payload, permanent_codes=META_PERMANENT_CODES
-		)
+		response = self._post(f"{self.phone_id}/messages", payload, permanent_codes=META_PERMANENT_CODES)
 		return response["messages"][0]["id"]
 
 	def _resolve_recipient(self, contact_name: str) -> str:
@@ -303,16 +301,17 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 			# any future caller (#12 replaced the old allow-through here).
 			return False
 		secret = self.account.get_app_secret()
-		expected = "sha256=" + hmac.new(
-			secret.encode("utf-8"),
-			payload_bytes,
-			hashlib.sha256,
-		).hexdigest()
+		expected = (
+			"sha256="
+			+ hmac.new(
+				secret.encode("utf-8"),
+				payload_bytes,
+				hashlib.sha256,
+			).hexdigest()
+		)
 		return hmac.compare_digest(expected, signature)
 
-	def parse_inbound_webhook(
-		self, payload: dict, account_name: str | None = None
-	) -> InboundPayload:
+	def parse_inbound_webhook(self, payload: dict, account_name: str | None = None) -> InboundPayload:
 		"""Normalize a Meta webhook payload into Relay dataclasses."""
 		result = InboundPayload(account_name=account_name or "")
 
@@ -334,10 +333,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 		account_name = result.account_name or self._resolve_account(phone_id)
 		result.account_name = account_name
 
-		contacts = {
-			c.get("wa_id"): c.get("profile", {}).get("name")
-			for c in value.get("contacts", [])
-		}
+		contacts = {c.get("wa_id"): c.get("profile", {}).get("name") for c in value.get("contacts", [])}
 
 		for message in value.get("messages", []):
 			result.messages.append(self._parse_inbound_message(message, contacts))
@@ -359,9 +355,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 				return account
 		return get_default_account("incoming") or ""
 
-	def _parse_inbound_message(
-		self, message: dict, contacts: dict
-	) -> InboundMessage:
+	def _parse_inbound_message(self, message: dict, contacts: dict) -> InboundMessage:
 		"""Normalize a single Meta inbound message."""
 		from_number = message.get("from", "")
 		profile_name = contacts.get(from_number)
@@ -388,9 +382,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 			content_type = message_type
 			body = message[message_type].get("caption", "")
 			media_payload = message[message_type]
-			attachments.append(
-				self._build_attachment(media_payload, fallback_body=body)
-			)
+			attachments.append(self._build_attachment(media_payload, fallback_body=body))
 		elif message_type == "button":
 			body = message["button"].get("text", "")
 			content_type = "button"
@@ -495,9 +487,7 @@ class MetaCloudAPIAdapter(BaseChannelAdapter):
 			errors.append("Category is required for Meta templates")
 		return errors
 
-	def format_template(
-		self, template_doc, parameters: dict, recipient: NormalizedRecipient
-	) -> dict:
+	def format_template(self, template_doc, parameters: dict, recipient: NormalizedRecipient) -> dict:
 		"""Build a Meta-specific template payload."""
 		params = [
 			{"type": "text", "text": str(parameters.get(str(idx + 1), parameters.get(p.parameter_name, "")))}

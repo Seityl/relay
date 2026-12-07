@@ -209,8 +209,7 @@ class TwilioAdapter(BaseChannelAdapter):
 			if queue_doc.content_type and queue_doc.content_type != "text":
 				if not queue_doc.media_url:
 					frappe.throw(
-						f"Queue entry {queue_doc.name} is {queue_doc.content_type} "
-						"but carries no media_url"
+						f"Queue entry {queue_doc.name} is {queue_doc.content_type} but carries no media_url"
 					)
 				payload["MediaUrl"] = queue_doc.media_url
 				if body:
@@ -271,8 +270,7 @@ class TwilioAdapter(BaseChannelAdapter):
 		attributed to whichever account happens to be the default incoming.
 		"""
 		return (
-			f"{frappe.utils.get_url()}/api/method/relay.webhooks.handler.receive"
-			f"?account={self.account.name}"
+			f"{frappe.utils.get_url()}/api/method/relay.webhooks.handler.receive?account={self.account.name}"
 		)
 
 	def _post(self, path: str, payload: dict) -> dict:
@@ -289,8 +287,7 @@ class TwilioAdapter(BaseChannelAdapter):
 			body = _error_body(response)
 			if body.get("code") in PERMANENT_CODES:
 				raise PermanentRejection(
-					f"Twilio rejected the request ({body.get('code')}): "
-					f"{body.get('message') or detail}"
+					f"Twilio rejected the request ({body.get('code')}): {body.get('message') or detail}"
 				)
 			# The queue catches this and applies its backoff.
 			frappe.throw(f"Twilio rejected the request: {detail}")

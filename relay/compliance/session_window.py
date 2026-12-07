@@ -84,9 +84,10 @@ def check_session_window(contact: str, account: str, message_type: str) -> None:
 	last_inbound = last_inbound_on(contact, account)
 	if not last_inbound:
 		frappe.throw(
-			_("{0} has never sent an inbound message to {1}, so no {2}-hour "
-				"session is open and only an approved template may be sent")
-			.format(contact, account, hours),
+			_(
+				"{0} has never sent an inbound message to {1}, so no {2}-hour "
+				"session is open and only an approved template may be sent"
+			).format(contact, account, hours),
 			PermanentRejection,
 		)
 
@@ -97,9 +98,9 @@ def check_session_window(contact: str, account: str, message_type: str) -> None:
 		return
 
 	frappe.throw(
-		_("the last inbound message on thread {0} was {1}, so only an approved "
-			"template may be sent to {2}")
-		.format(
+		_(
+			"the last inbound message on thread {0} was {1}, so only an approved template may be sent to {2}"
+		).format(
 			last_inbound["thread"],
 			frappe.utils.pretty_date(last_inbound["creation"]),
 			contact,

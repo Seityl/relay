@@ -9,13 +9,13 @@ from frappe.model.document import Document
 
 from relay.compliance.consent import check_can_send
 from relay.compliance.session_window import check_session_window
+from relay.queue.outbound_queue import queue_outgoing_message
 from relay.relay.doctype.relay_contact.relay_contact import (
 	RelayContact,
 )
 from relay.relay.doctype.relay_thread.relay_thread import (
 	RelayThread,
 )
-from relay.queue.outbound_queue import queue_outgoing_message
 
 
 class RelayMessage(Document):
@@ -91,13 +91,15 @@ def send_message(
 		thread_doc = frappe.get_doc("Relay Thread", thread)
 		if thread_doc.contact != contact.name:
 			frappe.throw(
-				_("Thread {0} belongs to contact {1}, so a message for {2} cannot be sent on it")
-				.format(thread, thread_doc.contact, contact.name)
+				_("Thread {0} belongs to contact {1}, so a message for {2} cannot be sent on it").format(
+					thread, thread_doc.contact, contact.name
+				)
 			)
 		if thread_doc.account and thread_doc.account != account:
 			frappe.throw(
-				_("Thread {0} is on account {1}, so a message via {2} cannot be sent on it")
-				.format(thread, thread_doc.account, account)
+				_("Thread {0} is on account {1}, so a message via {2} cannot be sent on it").format(
+					thread, thread_doc.account, account
+				)
 			)
 	else:
 		thread_doc = RelayThread.get_or_create(contact.name, account)

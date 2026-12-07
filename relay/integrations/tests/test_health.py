@@ -35,7 +35,9 @@ class TestMetaCheckHealth(unittest.TestCase):
 		return MetaCloudAPIAdapter(_Account(**kw))
 
 	def test_http_200_is_ok(self):
-		with patch("relay.integrations.meta_cloud_api.requests.get", return_value=MagicMock(status_code=200)) as get:
+		with patch(
+			"relay.integrations.meta_cloud_api.requests.get", return_value=MagicMock(status_code=200)
+		) as get:
 			result = self._adapter().check_health()
 		self.assertEqual(result.status, "OK")
 		self.assertIn("123456789012345", get.call_args[0][0])
@@ -48,7 +50,9 @@ class TestMetaCheckHealth(unittest.TestCase):
 		self.assertIn("401", result.message)
 
 	def test_network_error_is_failed_not_raised(self):
-		with patch("relay.integrations.meta_cloud_api.requests.get", side_effect=requests.ConnectionError("boom")):
+		with patch(
+			"relay.integrations.meta_cloud_api.requests.get", side_effect=requests.ConnectionError("boom")
+		):
 			result = self._adapter().check_health()
 		self.assertEqual(result.status, "Failed")
 		self.assertIn("boom", result.message)
@@ -126,7 +130,9 @@ class TestHealthApiGate(IntegrationTestCase):
 			self.skipTest("no Relay Account on this site")
 		user = "test-relay-health-nobody@example.com"
 		if not frappe.db.exists("User", user):
-			frappe.get_doc({"doctype": "User", "email": user, "first_name": "nobody", "send_welcome_email": 0}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{"doctype": "User", "email": user, "first_name": "nobody", "send_welcome_email": 0}
+			).insert(ignore_permissions=True)
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(user)
 		self.assertRaises(frappe.PermissionError, check_account, name)

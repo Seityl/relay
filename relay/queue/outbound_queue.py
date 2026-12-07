@@ -142,7 +142,7 @@ def _process_single(queue_name: str) -> str:
 		# said what will not change. Retrying cannot help, so the row is
 		# terminal here, not on the backoff.
 		return _mark_refused(queue_doc, str(e))
-	except Exception as e:
+	except Exception:
 		queue_doc.error_log = frappe.get_traceback()
 		if queue_doc.attempts >= MAX_RETRIES:
 			queue_doc.status = "Failed"
