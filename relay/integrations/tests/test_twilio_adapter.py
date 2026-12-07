@@ -386,6 +386,90 @@ class TestTwilioAdapter(unittest.TestCase):
 			with patch("frappe.request", self._received({"MessageSid": "SM1", "Body": "tampered"})):
 				self.assertFalse(self.adapter.validate_webhook_signature(b"", signature))
 
+	# --- query encoding behind the proxy (#49) ---------------------------
+
+	SPACED = "Seityl Dev WhatsApp"
+
+	def _arriving(self, params, query: bytes):
+		return _Request(
+			url="http://198.51.100.35" + PATH,
+			form=params,
+			headers={"Host": "198.51.100.35", "X-Forwarded-Proto": "http"},
+			path=PATH,
+			query_string=query,
+		)
+
+	def test_a_signature_over_the_percent20_url_validates_when_it_arrives_with_plus(self):
+		"""#49, live on rxflow-dev: the operator configured `%20`, Twilio signed
+		`%20`, and the upstream proxy forwarded `account=Seityl+Dev+WhatsApp`.
+		Rebuilding the URL from the received query produced a different string,
+		so a genuine webhook was refused 401 (Twilio 11200)."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		signed = f"{ORIGIN}{PATH}?account=Seityl%20Dev%20WhatsApp"
+
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			with patch("frappe.request", self._arriving(params, b"account=Seityl+Dev+WhatsApp")):
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
+
+	def test_a_signature_over_the_plus_url_validates_when_it_arrives_with_plus(self):
+		"""The URL relay now hands Twilio (quote_plus) is what the proxy forwards."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		signed = f"{ORIGIN}{PATH}?account=Seityl+Dev+WhatsApp"
+
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			with patch("frappe.request", self._arriving(params, b"account=Seityl+Dev+WhatsApp")):
+				self.assertTrue(self.adapter.validate_webhook_signature(b"", self._sign(signed, params)))
+
+	def test_a_wrong_token_fails_for_every_encoding_variant(self):
+		"""The equivalent encodings widen which URL is hashed, never whether the
+		HMAC with the Auth Token is required."""
+		params = {"MessageSid": "SM1", "Body": "hi"}
+		for signed_query in ("Seityl%20Dev%20WhatsApp", "Seityl+Dev+WhatsApp"):
+			signed = f"{ORIGIN}{PATH}?account={signed_query}"
+			payload = signed + "".join(f"{k}{params[k]}" for k in sorted(params))
+			forged = base64.b64encode(
+				hmac.new(b"not-the-token", payload.encode(), hashlib.sha1).digest()
+			).decode()
+			for arriving in (b"account=Seityl+Dev+WhatsApp", b"account=Seityl%20Dev%20WhatsApp"):
+				with patch("frappe.utils.get_url", return_value=ORIGIN):
+					with patch("frappe.request", self._arriving(params, arriving)):
+						self.assertFalse(
+							self.adapter.validate_webhook_signature(b"", forged),
+							f"signed {signed_query}, arrived {arriving!r}: a wrong token validated",
+						)
+
+	def test_the_encoding_variants_are_a_small_fixed_set(self):
+		from relay.integrations.twilio_adapter import _signed_url_variants
+
+		self.assertEqual(
+			_signed_url_variants("https://x/p?account=A+B"),
+			["https://x/p?account=A+B", "https://x/p?account=A%20B"],
+		)
+		self.assertEqual(
+			_signed_url_variants("https://x/p?account=A%20B"),
+			["https://x/p?account=A%20B", "https://x/p?account=A+B"],
+		)
+		self.assertEqual(_signed_url_variants("https://x/p"), ["https://x/p"])
+
+	def test_the_callback_url_encodes_spaces_in_the_account_name(self):
+		"""Unencoded, `?account=Seityl Dev WhatsApp` is not a valid URL: the
+		inbound twin was Twilio 11321 "Misconfigured webhook"."""
+		account = _Account()
+		account.name = self.SPACED
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			url = TwilioAdapter(account)._callback_url()
+		self.assertEqual(url, f"{ORIGIN}{PATH}?account=Seityl+Dev+WhatsApp")
+		self.assertNotIn(" ", url)
+
+	def test_the_webhook_url_helper_is_the_callback_url(self):
+		from relay.integrations.twilio_adapter import webhook_url
+
+		account = _Account()
+		account.name = "A&B=C D"
+		with patch("frappe.utils.get_url", return_value=ORIGIN):
+			self.assertEqual(webhook_url(account.name), TwilioAdapter(account)._callback_url())
+			self.assertEqual(webhook_url(account.name), f"{ORIGIN}{PATH}?account=A%26B%3DC+D")
+
 	def test_the_webhook_answer_carries_no_message(self):
 		"""Twilio reads the webhook response as TwiML and acts on it.
 
