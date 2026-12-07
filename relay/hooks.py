@@ -170,6 +170,8 @@ scheduler_events = {
 		"relay.scheduler.notification_engine.hourly",
 		# Twilio has no template-status webhook, so relay asks (#6).
 		"relay.integrations.template_status.refresh_template_statuses",
+		# What each WhatsApp account can send, from the provider's read APIs (#46).
+		"relay.integrations.capability.refresh_all_capabilities",
 	],
 	"hourly_long": [
 		"relay.scheduler.notification_engine.hourly_long",

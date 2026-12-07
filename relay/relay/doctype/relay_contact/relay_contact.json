@@ -17,6 +17,8 @@
   "section_break_1",
   "account",
   "is_blocked",
+  "marketing_opt_out",
+  "marketing_hold_until",
   "section_break_2",
   "identifiers"
  ],
@@ -30,9 +32,9 @@
   {
    "fieldname": "profile_name",
    "fieldtype": "Data",
+   "in_list_view": 0,
    "label": "Profile Name",
-   "read_only": 1,
-   "in_list_view": 0
+   "read_only": 1
   },
   {
    "fieldname": "column_break_1",
@@ -42,23 +44,23 @@
   {
    "fieldname": "reference_doctype",
    "fieldtype": "Link",
+   "in_list_view": 0,
    "label": "Reference DocType",
-   "options": "DocType",
-   "in_list_view": 0
+   "options": "DocType"
   },
   {
    "fieldname": "reference_name",
    "fieldtype": "Dynamic Link",
+   "in_list_view": 0,
    "label": "Reference Name",
-   "options": "reference_doctype",
-   "in_list_view": 0
+   "options": "reference_doctype"
   },
   {
    "fieldname": "last_message_at",
    "fieldtype": "Datetime",
+   "in_list_view": 0,
    "label": "Last Message At",
-   "read_only": 1,
-   "in_list_view": 0
+   "read_only": 1
   },
   {
    "fieldname": "section_break_1",
@@ -68,34 +70,49 @@
   {
    "fieldname": "account",
    "fieldtype": "Link",
+   "in_list_view": 0,
    "label": "Preferred Account",
-   "options": "Relay Account",
-   "in_list_view": 0
+   "options": "Relay Account"
   },
   {
    "default": "0",
    "fieldname": "is_blocked",
    "fieldtype": "Check",
-   "label": "Is Blocked",
-   "in_list_view": 0
+   "in_list_view": 0,
+   "label": "Is Blocked"
+  },
+  {
+   "default": "0",
+   "description": "Set when the provider refuses marketing for this contact (Meta 131050). Marketing templates are refused; other messages are not.",
+   "fieldname": "marketing_opt_out",
+   "fieldtype": "Check",
+   "label": "Marketing Opt-Out",
+   "read_only": 1
+  },
+  {
+   "description": "Meta's per-user marketing limit (131049 / Twilio 63049): no marketing template before this time.",
+   "fieldname": "marketing_hold_until",
+   "fieldtype": "Datetime",
+   "label": "Marketing Held Until",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_2",
    "fieldtype": "Section Break",
-   "label": "Identifiers",
-   "in_list_view": 0
+   "in_list_view": 0,
+   "label": "Identifiers"
   },
   {
    "fieldname": "identifiers",
    "fieldtype": "Table",
+   "in_list_view": 0,
    "label": "Identifiers",
-   "options": "Relay Contact Identifier",
-   "in_list_view": 0
+   "options": "Relay Contact Identifier"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-17 16:30:00.000000",
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Relay",
  "name": "Relay Contact",
@@ -115,6 +132,8 @@
    "write": 1
   },
   {
+   "amend": 0,
+   "cancel": 0,
    "create": 1,
    "delete": 0,
    "email": 0,
@@ -125,11 +144,11 @@
    "role": "Relay User",
    "share": 0,
    "submit": 0,
-   "cancel": 0,
-   "amend": 0,
    "write": 1
   },
   {
+   "amend": 0,
+   "cancel": 0,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -140,8 +159,6 @@
    "role": "Relay Manager",
    "share": 1,
    "submit": 0,
-   "cancel": 0,
-   "amend": 0,
    "write": 1
   }
  ],

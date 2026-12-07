@@ -61,6 +61,10 @@ class TestRuleExecution(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		# Email and Meta ship disabled (WhatsApp only, #46); these tests are
+		# about how an enabled channel of that kind behaves.
+		for channel in ("Email", "Meta Cloud API"):
+			frappe.db.set_value("Relay Channel", channel, "enabled", 1)
 
 		cls.contact = frappe.get_doc(
 			{
@@ -201,16 +205,14 @@ class TestRuleExecution(IntegrationTestCase):
 
 		self.assertTrue(
 			frappe.db.get_value("Relay Contact", self.contact.name, "is_blocked"),
-			"a contact who replied STOP was not blocked; they will keep "
-			"receiving messages",
+			"a contact who replied STOP was not blocked; they will keep receiving messages",
 		)
 		self.assertTrue(
 			frappe.db.exists(
 				"Relay Consent Log",
 				{"contact": self.contact.name, "event_type": "Opt-Out"},
 			),
-			"no Opt-Out was recorded, so there is no audit trail for the "
-			"unsubscribe",
+			"no Opt-Out was recorded, so there is no audit trail for the unsubscribe",
 		)
 
 	def test_classification_does_not_raise_on_an_ordinary_inbound_message(self):
@@ -451,7 +453,7 @@ class TestRuleExecution(IntegrationTestCase):
 		session by definition: the inbound that triggered the rule just
 		landed on it.
 		"""
-		default_outgoing = frappe.get_doc(
+		frappe.get_doc(
 			{
 				"doctype": "Relay Account",
 				"account_name": "Rule Execution Default Outgoing",
@@ -539,7 +541,7 @@ class TestRuleExecution(IntegrationTestCase):
 				"body_text": "Hello {{1}}",
 			}
 		).insert(ignore_permissions=True)
-		rule = frappe.get_doc(
+		frappe.get_doc(
 			{
 				"doctype": "Relay Auto Reply Rule",
 				"rule_name": f"Template Reply {frappe.generate_hash(length=6)}",
@@ -574,5 +576,7 @@ class TestRuleExecution(IntegrationTestCase):
 		)
 		self.assertEqual(len(reply), 1, "no template reply was recorded at all")
 		self.assertEqual(reply[0].thread, message.thread, "the template reply opened a thread of its own")
-		self.assertEqual(reply[0].account, self.account.name, "the template reply went out on the wrong account")
+		self.assertEqual(
+			reply[0].account, self.account.name, "the template reply went out on the wrong account"
+		)
 		self.assertEqual(reply[0].message_type, "Template", "the reply was not sent as a template")

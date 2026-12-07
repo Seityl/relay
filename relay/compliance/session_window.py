@@ -66,6 +66,27 @@ def last_inbound_on(contact: str, account: str) -> dict | None:
 	return rows[0] if rows else None
 
 
+def window_state(contact: str, account: str) -> tuple[bool | None, str]:
+	"""(open, refusal sentence) for the contact's window on this account.
+
+	open is None when the provider has no session window, True inside it,
+	False outside it -- the sentence is then the one check_session_window
+	refuses with, so relay.compliance.send_policy (#46) gives callers the
+	same words this module always has.
+	"""
+	if not _provider_window_hours(account):
+		return None, ""
+	try:
+		check_session_window(contact, account, "Freeform")
+	except PermanentRejection as e:
+		return False, str(e)
+	return True, ""
+
+
+def _provider_window_hours(account: str) -> int | None:
+	return window_hours_for_provider(_provider_of(account) or "")
+
+
 def check_session_window(contact: str, account: str, message_type: str) -> None:
 	"""Refuse a freeform send outside the provider's session window.
 
@@ -77,16 +98,17 @@ def check_session_window(contact: str, account: str, message_type: str) -> None:
 	if message_type != "Freeform":
 		return
 
-	hours = window_hours_for_provider(_provider_of(account) or "")
+	hours = _provider_window_hours(account)
 	if not hours:
 		return
 
 	last_inbound = last_inbound_on(contact, account)
 	if not last_inbound:
 		frappe.throw(
-			_("{0} has never sent an inbound message to {1}, so no {2}-hour "
-				"session is open and only an approved template may be sent")
-			.format(contact, account, hours),
+			_(
+				"{0} has never sent an inbound message to {1}, so no {2}-hour "
+				"session is open and only an approved template may be sent"
+			).format(contact, account, hours),
 			PermanentRejection,
 		)
 
@@ -97,9 +119,9 @@ def check_session_window(contact: str, account: str, message_type: str) -> None:
 		return
 
 	frappe.throw(
-		_("the last inbound message on thread {0} was {1}, so only an approved "
-			"template may be sent to {2}")
-		.format(
+		_(
+			"the last inbound message on thread {0} was {1}, so only an approved template may be sent to {2}"
+		).format(
 			last_inbound["thread"],
 			frappe.utils.pretty_date(last_inbound["creation"]),
 			contact,

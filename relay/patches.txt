@@ -7,3 +7,4 @@
 relay.patches.migrate_v0_2_medium_agnostic
 relay.patches.seed_twilio_channel
 relay.patches.backfill_last_inbound_at
+relay.patches.disable_non_whatsapp_channels

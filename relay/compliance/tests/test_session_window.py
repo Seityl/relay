@@ -29,6 +29,10 @@ class TestSessionWindow(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		# Email and Meta ship disabled (WhatsApp only, #46); these tests are
+		# about how an enabled channel of that kind behaves.
+		for channel in ("Email", "Meta Cloud API"):
+			frappe.db.set_value("Relay Channel", channel, "enabled", 1)
 
 		cls.contact = frappe.get_doc(
 			{
@@ -75,9 +79,7 @@ class TestSessionWindow(IntegrationTestCase):
 			}
 		).insert(ignore_permissions=True)
 		if last_inbound_at:
-			frappe.db.set_value(
-				"Relay Thread", thread.name, "last_inbound_at", last_inbound_at
-			)
+			frappe.db.set_value("Relay Thread", thread.name, "last_inbound_at", last_inbound_at)
 		return thread
 
 	def _inbound(self, account, thread, created_at=None):
@@ -125,31 +127,23 @@ class TestSessionWindow(IntegrationTestCase):
 			)
 
 	def _outgoing_messages(self):
-		return frappe.db.count(
-			"Relay Message", {"contact": self.contact.name, "direction": "Outgoing"}
-		)
+		return frappe.db.count("Relay Message", {"contact": self.contact.name, "direction": "Outgoing"})
 
 	def test_a_freeform_send_inside_the_window_is_queued(self):
 		thread = self._thread(self.twilio_account)
 		message = self._inbound(self.twilio_account, thread)
 		# after_insert stamps the thread through update_timestamps
-		self.assertIsNotNone(
-			frappe.db.get_value("Relay Thread", thread.name, "last_inbound_at")
-		)
+		self.assertIsNotNone(frappe.db.get_value("Relay Thread", thread.name, "last_inbound_at"))
 		self.assertIsNotNone(message)
 
 		result = self._send(self.twilio_account)
 
 		self.assertTrue(result["success"])
-		self.assertEqual(
-			frappe.db.count("Relay Outbound Queue", {"thread": thread.name}), 1
-		)
+		self.assertEqual(frappe.db.count("Relay Outbound Queue", {"thread": thread.name}), 1)
 
 	def test_a_freeform_send_outside_the_window_names_the_thread_and_its_age(self):
 		thread = self._thread(self.twilio_account)
-		self._inbound(
-			self.twilio_account, thread, created_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._inbound(self.twilio_account, thread, created_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
 		with self.assertRaises(PermanentRejection) as refused:
 			self._send(self.twilio_account)
@@ -160,9 +154,7 @@ class TestSessionWindow(IntegrationTestCase):
 
 		# Refused before queueing: no message row, no queue row.
 		self.assertEqual(self._outgoing_messages(), 0)
-		self.assertEqual(
-			frappe.db.count("Relay Outbound Queue", {"contact": self.contact.name}), 0
-		)
+		self.assertEqual(frappe.db.count("Relay Outbound Queue", {"contact": self.contact.name}), 0)
 
 	def test_a_freeform_send_on_a_contact_who_never_messaged_names_that(self):
 		with self.assertRaises(PermanentRejection) as refused:
@@ -183,37 +175,26 @@ class TestSessionWindow(IntegrationTestCase):
 				"body_text": "Hello {{1}}",
 			}
 		).insert(ignore_permissions=True)
-		self._thread(
-			self.twilio_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._thread(self.twilio_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
 		result = self._send(self.twilio_account, template=template.name)
 
 		self.assertTrue(result["success"])
 		self.assertEqual(self._outgoing_messages(), 1)
 
-	def test_an_interactive_send_is_not_window_checked(self):
-		"""#7 scopes the pre-queue check to freeform messages.
-
-		An interactive send outside the window is refused by the provider
-		(63016 / 131047) and lands Refused through the adapter signal, not
-		here. This test pins that boundary so widening it is a decision.
+	def test_an_interactive_send_is_window_checked(self):
+		"""#46 widens #7's boundary on purpose: an interactive message is a
+		session message, so can_send refuses it outside the window before it
+		is queued instead of letting the provider refuse it (63016 / 131047).
 		"""
-		self._thread(
-			self.twilio_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._thread(self.twilio_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
-		result = self._send(
-			self.twilio_account, interactive_payload={"type": "button", "body": "pick one"}
-		)
-
-		self.assertTrue(result["success"])
+		with self.assertRaises(PermanentRejection):
+			self._send(self.twilio_account, interactive_payload={"type": "button", "body": "pick one"})
 
 	def test_the_window_does_not_bind_email(self):
 		"""The window is a WhatsApp rule; an Email channel has none."""
-		self._thread(
-			self.email_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._thread(self.email_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
 		result = self._send(self.email_account)
 
@@ -221,9 +202,7 @@ class TestSessionWindow(IntegrationTestCase):
 
 	def test_the_window_binds_the_meta_channel_too(self):
 		"""Both WhatsApp providers enforce it, each by its own key."""
-		self._thread(
-			self.meta_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._thread(self.meta_account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
 		with self.assertRaises(PermanentRejection):
 			self._send(self.meta_account)
@@ -235,9 +214,7 @@ class TestSessionWindow(IntegrationTestCase):
 		window is about when the customer last wrote.
 		"""
 		thread = self._thread(self.twilio_account)
-		self._inbound(
-			self.twilio_account, thread, created_at=add_to_date(now_datetime(), days=-4)
-		)
+		self._inbound(self.twilio_account, thread, created_at=add_to_date(now_datetime(), days=-4))
 		frappe.get_doc(
 			{
 				"doctype": "Relay Message",
@@ -268,9 +245,7 @@ class TestSessionWindow(IntegrationTestCase):
 			}
 		).insert(ignore_permissions=True)
 		account = self._account("Session Window Oddly Named", channel.name)
-		self._thread(
-			account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW)
-		)
+		self._thread(account, last_inbound_at=add_to_date(now_datetime(), **OUTSIDE_WINDOW))
 
 		with self.assertRaises(PermanentRejection):
 			self._send(account)
@@ -313,9 +288,7 @@ class TestSessionWindow(IntegrationTestCase):
 			pluck="name",
 		)
 		self.assertEqual(len(new_threads), 1)
-		self.assertEqual(
-			frappe.db.count("Relay Outbound Queue", {"thread": new_threads[0]}), 1
-		)
+		self.assertEqual(frappe.db.count("Relay Outbound Queue", {"thread": new_threads[0]}), 1)
 		# ...and the refusal decision was made on the contact's session,
 		# not on the new thread's empty history.
 		self.assertIsNotNone(message)
